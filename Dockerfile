@@ -1,26 +1,20 @@
-# Build stage
-FROM golang:1.25-alpine AS builder
+FROM golang:1.25.9-alpine AS builder
 
-WORKDIR /app
-
+WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/hcmosi ./main.go
 
-RUN go build -o main ./cmd/app
-
-# Run stage
-FROM alpine:latest
+FROM gcr.io/distroless/static-debian12:nonroot
 
 WORKDIR /app
+COPY --from=builder /out/hcmosi /app/hcmosi
+COPY --from=builder /src/config /app/config
+COPY --from=builder /src/internal/template /app/internal/template
 
-COPY --from=builder /app/main .
-COPY --from=builder /app/.env.docker .
-COPY --from=builder /app/serviceAccountKey.json .
-COPY --from=builder /app/config ./config
-COPY --from=builder /app/internal/template ./internal/template
+EXPOSE 9090
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app/hcmosi", "healthcheck"]
 
-EXPOSE 8080
-
-CMD ["./main"]
+ENTRYPOINT ["/app/hcmosi"]

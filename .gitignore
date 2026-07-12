@@ -1,42 +1,29 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
-# Binaries for programs and plugins
+# Build and test output
+/bin/
+/dist/
+/tmp/
 *.exe
-*.exe~
 *.dll
 *.so
 *.dylib
-
-# Test binary, built with `go test -c`
 *.test
-
-# Code coverage profiles and other test artifacts
 *.out
 coverage.*
-*.coverprofile
-profile.cov
 
-# Dependency directories (remove the comment below to include it)
-# vendor/
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+serviceAccountKey.json
+firebase.json
 
-# Go workspace file
+# IDE and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Go workspace/vendor
+vendor/
 go.work
 go.work.sum
-
-# env file
-.env
-.env.docker
-
-# html
-app.html
-
-# docs
-docs/
-
-# service account key
-serviceAccountKey.json
-
-# Editor/IDE
-# .idea/
-# .vscode/

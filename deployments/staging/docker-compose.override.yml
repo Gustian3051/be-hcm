@@ -1,0 +1,4 @@
+services:
+  hcmosi-backend:
+    image: ${DOCKER_USERNAME}/hcmosi-backend:${IMAGE_TAG}
+    container_name: hcmosi-backend-staging

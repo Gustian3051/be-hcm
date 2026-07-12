@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+*.log
+*.out
+coverage.*
+serviceAccountKey.json
+firebase.json
+be-hcm-clean.zip

@@ -1,50 +1,25 @@
 services:
-  # postgres:
-  #   image: postgres:17
-  #   container_name: hcm-postgres
-  #   restart: unless-stopped
-  #   env_file:
-  #     - .env
-  #   environment:
-  #     POSTGRES_USER: ${DB_USER}
-  #     POSTGRES_PASSWORD: ${DB_PASSWORD}
-  #     POSTGRES_DB: ${DB_NAME}
-  #   ports:
-  #     - "5433:5432"
-  #   volumes:
-  #     - postgres_data:/var/lib/postgresql/data
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U ${DB_USER}"]
-  #     interval: 5s
-  #     timeout: 5s
-  #     retries: 5
-
-  redis:
-    image: redis:7
-    container_name: hcm-redis
-    restart: unless-stopped
-    ports:
-      - "${REDIS_PORT}:6379"
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-
-  minio:
-    image: minio/minio:latest
-    container_name: hcm-minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
+  hcmosi-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hcmosi-backend
     env_file:
       - .env
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    restart: unless-stopped
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${APP_PORT:-9090}:${APP_PORT:-9090}"
+    healthcheck:
+      test: ["CMD", "/app/hcmosi", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     volumes:
-      - minio_data:/data
+      - ./serviceAccountKey.json:/app/serviceAccountKey.json:ro
+    networks:
+      - hcmosi-net
 
-volumes:
-  redis_data:
-  minio_data:
+networks:
+  hcmosi-net:
+    external: true

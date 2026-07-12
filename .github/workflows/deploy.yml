@@ -1,0 +1,202 @@
+# name: Go Backend CI/CD
+# on:
+#   push:
+#     branches:
+#       - main # Production
+#       - staging # Staging
+# jobs:
+#   #---scan kredensial sensitif---
+#   secret-scan:
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Run TruffleHog Secret Scan
+#         uses: trufflesecurity/trufflehog@main
+#         with:
+#           scan: filesystem
+#           path: .
+#           fail: true
+
+#   #---Scan Source Code----
+#   gosec:
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Setup Go
+#         uses: actions/setup-go@v5
+#         with:
+#           go-version-file: go.mod
+#       - name: Install gosec
+#         run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+#       - name: Run gosec
+#         run: |
+#           gosec -fmt=json -out=gosec-report.json -no-fail ./...
+#           gosec -fmt=text -out=gosec-report.txt -no-fail ./...
+
+#       - name: Upload gosec report
+#         uses: actions/upload-artifact@v4
+#         with:
+#           name: gosec-report
+#           path: |
+#             gosec-report.json
+#             gosec-report.txt
+
+#   # ---CI: Unit Tests ----
+#   test:
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+
+#       - name: Setup Go
+#         uses: actions/setup-go@v5
+#         with:
+#           go-version-file: go.mod
+
+#       - name: Check formatting
+#         run: test -z "$(gofmt -l .)"
+
+#       - name: Run vet
+#         run: go vet ./...
+
+#       - name: Run tests
+#         run: go test ./...
+
+#       - name: Build application
+#         run: go build ./...
+
+#   # --- Build & Push Docker image ----
+#   build:
+#     runs-on: ubuntu-latest
+#     needs: [test, secret-scan, gosec]
+#     outputs:
+#       image_tag: ${{ steps.set_image_tag.outputs.image_tag }}
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Set image tag
+#         id: set_image_tag
+#         run: |
+#           if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+#             echo "IMAGE_TAG=production" >> $GITHUB_ENV
+#             echo "image_tag=production" >> $GITHUB_OUTPUT
+#           else
+#             echo "IMAGE_TAG=staging" >> $GITHUB_ENV
+#             echo "image_tag=staging" >> $GITHUB_OUTPUT
+#           fi
+#       - name: Login to Docker Hub
+#         uses: docker/login-action@v3
+#         with:
+#           username: ${{ secrets.DOCKER_USERNAME }}
+#           password: ${{ secrets.DOCKER_PASSWORD }}
+
+#       - name: Build & Push Docker image
+#         env:
+#           IMAGE_TAG: ${{ env.IMAGE_TAG }}
+#         run: |
+#           docker build \
+#             --cache-from=${{ secrets.DOCKER_USERNAME }}/hcmosi-backend:latest \
+#             -t ${{ secrets.DOCKER_USERNAME }}/hcmosi-backend:${IMAGE_TAG} .
+#           docker push ${{ secrets.DOCKER_USERNAME }}/hcmosi-backend:${IMAGE_TAG}
+
+#   # ----- Scan image & source code ----
+#   trivy-scan:
+#     runs-on: ubuntu-latest
+#     needs: build
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Login to Docker Hub
+#         uses: docker/login-action@v3
+#         with:
+#           username: ${{ secrets.DOCKER_USERNAME }}
+#           password: ${{ secrets.DOCKER_PASSWORD }}
+
+#       #---- Scan source code & dependencies ----
+#       - name: run filesystem scan trivy
+#         uses: aquasecurity/trivy-action@0.20.0
+#         with:
+#           scan-type: fs
+#           scan-ref: .
+#           format: table
+#           output: trivy-fs-report.txt
+#           #vuln-type: os,library
+#           severity: MEDIUM,HIGH,CRITICAL
+#           scanners: vuln,secret,misconfig
+#       - name: Upload Trivy Filesystem Scan Report
+#         uses: actions/upload-artifact@v4
+#         with:
+#           name: trivy-fs-report
+#           path: trivy-fs-report.txt
+
+#       #---- Docker image scan ----
+#       - name: Run image scan trivy
+#         uses: aquasecurity/trivy-action@0.20.0
+#         with:
+#           scan-type: image
+#           image-ref: ${{ secrets.DOCKER_USERNAME }}/hcmosi-backend:${{ needs.build.outputs.image_tag }}
+#           format: table
+#           output: trivy-image-report.txt
+#           # vuln-type: os,library
+#           severity: MEDIUM,HIGH,CRITICAL
+#           scanners: vuln,secret,misconfig
+
+#       - name: Upload Trivy Image Scan Report
+#         uses: actions/upload-artifact@v4
+#         with:
+#           name: trivy-image-report
+#           path: trivy-image-report.txt
+
+#   #---- CD: Deploy ke server ----
+#   deploy:
+#     runs-on: [self-hosted, linux, x64]
+#     needs: [build, trivy-scan]
+#     steps:
+#       - uses: actions/checkout@v4
+#       - name: Set deploy environment
+#         run: |
+#           if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+#             echo "DEPLOY_ENV=production" >> $GITHUB_ENV
+#             echo "IMAGE_TAG=production" >> $GITHUB_ENV
+#             echo "OVERRIDE_FILE=deployments/production/docker-compose.override.yml" >> $GITHUB_ENV
+#           else
+#             echo "DEPLOY_ENV=staging" >> $GITHUB_ENV
+#             echo "IMAGE_TAG=staging" >> $GITHUB_ENV
+#             echo "OVERRIDE_FILE=deployments/staging/docker-compose.override.yml" >> $GITHUB_ENV
+#           fi
+#       - name: Write env file
+#         run: |
+#           if [[ "$DEPLOY_ENV" == "production" ]]; then
+#             echo "${{ secrets.ENV_PRODUCTION }}" > .env
+#           else
+#             echo "${{ secrets.ENV_STAGING }}" > .env
+#           fi
+#           echo "Generated .env for $DEPLOY_ENV"
+#       - name: Deploy with Docker Compose
+#         env:
+#           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+#           IMAGE_TAG: ${{ env.IMAGE_TAG }}
+#           OVERRIDE_FILE: ${{ env.OVERRIDE_FILE }}
+#         run: |
+#           docker compose -f docker-compose.yml -f ${OVERRIDE_FILE} pull
+#           docker compose -f docker-compose.yml -f ${OVERRIDE_FILE} up -d --force-recreate --remove-orphans
+#           docker image prune -f
+#   #--- 7. DAST Scan (ZAP) setelah deploy ----
+#   # zap-scan:
+#   #   runs-on: [self-hosted, linux, x64]
+#   #   needs: deploy
+#   #   steps:
+#   #     - name: checkout code
+#   #       uses: actions/checkout@v4
+#   #     - name: Run ZAP Full Scan
+#   #       uses: zaproxy/action-full-scan@v0.12.0
+#   #       with:
+#   #         target: "http://192.168.100.9:9090"
+#   #         rules_file_name: "rules.txt"
+#   #         cmd_options: >
+#   #           -r zap-report.html
+#   #           -j
+#   #           -d
+#   #           -z"-addoninstall openapi -openapiurl http://192.168.100.9:9090/swagger/doc.json"
+#   #     - name: Upload ZAP Report
+#   #       uses: actions/upload-artifact@v4
+#   #       with:
+#   #         name: zap-scan-report
+#   #         path: zap-report.html
