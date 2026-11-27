@@ -37,7 +37,11 @@ type ApplicantPayload struct {
 }
 
 type ApprovalApplicantRequest struct {
-	Status string `json:"status" binding:"required"`
+	// RoleID is required when status is "approved".
+	RoleID       string `json:"roleId,omitempty"`
+	DepartmentID string `json:"departmentId,omitempty"`
+	PositionID   string `json:"positionId,omitempty"`
+	Status       string `json:"status" binding:"required"`
 }
 
 type DataApplicant struct {

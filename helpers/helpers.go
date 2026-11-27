@@ -185,6 +185,11 @@ func ParseExcelDateToTime(value string) (time.Time, error) {
 		return t, nil
 	}
 
+	// format yang diminta template: dd/mm/yyyy
+	if t, err := time.Parse("02/01/2006", value); err == nil {
+		return t, nil
+	}
+
 	// kasus: "2024-12-20"
 	t, err := time.Parse("2006-01-02", value)
 	if err != nil {

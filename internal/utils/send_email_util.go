@@ -10,7 +10,6 @@ import (
 	"html/template"
 	"math/big"
 	"net/mail"
-	"net/smtp"
 	"strings"
 	"time"
 
@@ -21,6 +20,15 @@ import (
 )
 
 const otpTTL = 10 * time.Minute
+
+// Reset-password limits, per email address. The counters are independent of the
+// OTP itself, so requesting a new code does not grant new guesses.
+const (
+	maxResetOTPAttempts   = 5
+	resetOTPAttemptWindow = time.Hour
+	maxResetOTPSends      = 3
+	resetOTPSendWindow    = 15 * time.Minute
+)
 
 func SendEmail(to, subject, body string) error {
 	if _, err := mail.ParseAddress(to); err != nil {
@@ -45,8 +53,7 @@ func SendEmail(to, subject, body string) error {
 		subject,
 		body,
 	)
-	address := host + ":" + port
-	if err := smtp.SendMail(address, smtp.PlainAuth("", user, pass, host), user, []string{to}, []byte(message)); err != nil {
+	if err := deliverMail(host, port, user, pass, to, []byte(message)); err != nil {
 		return fmt.Errorf("send email: %w", err)
 	}
 	return nil
@@ -116,12 +123,17 @@ func SendResetPasswordOTP(ctx context.Context, client *redis.Client, email strin
 		return "", errors.New("redis client is not initialized")
 	}
 
+	normalizedEmail := strings.ToLower(strings.TrimSpace(email))
+	if err := ConsumeOTPSend(ctx, client, normalizedEmail); err != nil {
+		return "", err
+	}
+
 	otp, err := GenerateOTP(6)
 	if err != nil {
 		return "", err
 	}
 
-	key := "otp:reset-password:" + strings.ToLower(strings.TrimSpace(email))
+	key := "otp:reset-password:" + normalizedEmail
 	if err := client.Set(ctx, key, otp, otpTTL).Err(); err != nil {
 		return "", fmt.Errorf("store reset OTP: %w", err)
 	}
@@ -145,7 +157,14 @@ func VerifyResetPasswordOTP(ctx context.Context, client *redis.Client, email, ot
 		return errors.New("redis client is not initialized")
 	}
 
-	key := "otp:reset-password:" + strings.ToLower(strings.TrimSpace(email))
+	normalizedEmail := strings.ToLower(strings.TrimSpace(email))
+	attemptKey := "otp:reset-password:attempts:" + normalizedEmail
+	// Count before comparing so parallel requests cannot exceed the limit.
+	if err := ConsumeLimit(ctx, client, attemptKey, maxResetOTPAttempts, resetOTPAttemptWindow); err != nil {
+		return err
+	}
+
+	key := "otp:reset-password:" + normalizedEmail
 	stored, err := client.Get(ctx, key).Result()
 	if errors.Is(err, redis.Nil) {
 		return errors.New("otp not found or expired")
@@ -157,8 +176,16 @@ func VerifyResetPasswordOTP(ctx context.Context, client *redis.Client, email, ot
 	if len(stored) != len(otp) || subtle.ConstantTimeCompare([]byte(stored), []byte(otp)) != 1 {
 		return errors.New("invalid otp")
 	}
-	if err := client.Del(ctx, key).Err(); err != nil {
+	deleted, err := client.Del(ctx, key).Result()
+	if err != nil {
 		return fmt.Errorf("delete verified OTP: %w", err)
+	}
+	// Only the request that removes the code may use it.
+	if deleted == 0 {
+		return errors.New("otp not found or expired")
+	}
+	if err := client.Del(ctx, attemptKey).Err(); err != nil {
+		return fmt.Errorf("clear OTP attempts: %w", err)
 	}
 	return nil
 }
@@ -200,7 +227,7 @@ func SendCompanyNotificationEmail(to string, company *models.CompanyProfile, ava
 		Year:              time.Now().Year(),
 	}
 
-	tmpl, err := template.ParseFiles("internal/template/companyNotification.html")
+	tmpl, err := template.ParseFiles("internal/template/company_notification.html")
 	if err != nil {
 		return fmt.Errorf("load company notification template: %w", err)
 	}
@@ -215,4 +242,10 @@ func SendCompanyNotificationEmail(to string, company *models.CompanyProfile, ava
 		return fmt.Errorf("send company notification email: %w", err)
 	}
 	return nil
+}
+
+// ConsumeOTPSend counts one reset code request for the address.
+func ConsumeOTPSend(ctx context.Context, client *redis.Client, email string) error {
+	key := "otp:reset-password:sends:" + strings.ToLower(strings.TrimSpace(email))
+	return ConsumeLimit(ctx, client, key, maxResetOTPSends, resetOTPSendWindow)
 }

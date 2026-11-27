@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type WorkLeaveManagementServiceInterface interface {
@@ -34,154 +35,115 @@ func NewWorkLeaveManagementService(db *gorm.DB, cfg *config.Config) WorkLeaveMan
 	}
 }
 
-func (s *WorkLeaveManagementService) AutoCompleteFinishedLeaves() error {
-	loc, _ := time.LoadLocation("Asia/Jakarta")
-	now := time.Now().In(loc)
-
-	return s.DB.Transaction(func(tx *gorm.DB) error {
-		var workLeaves []models.WorkLeave
-
-		if err := tx.
-			Where("status = ? AND end_date < ?", "approved", now).
-			Find(&workLeaves).Error; err != nil {
-			return fmt.Errorf("failed to fetch approved leaves: %w", err)
-		}
-
-		for _, leave := range workLeaves {
-			leave.Status = "Completed"
-			leave.UpdatedAt = now
-
-			if err := tx.Save(&leave).Error; err != nil {
-				return fmt.Errorf("failed to update leave %s: %w", leave.ID, err)
-			}
-
-			var approverID uuid.UUID
-			if leave.ApprovedBy != nil {
-				approverID = *leave.ApprovedBy
-			} else {
-				approverID = uuid.Nil
-			}
-
-			if err := utils.LogAction(
-				tx,
-				approverID,
-				leave.CompanyProfileID,
-				fmt.Sprintf("Auto-completed leave for employee %s", leave.EmployeeID),
-				"system",
-			); err != nil {
-				return fmt.Errorf("failed to log auto-complete: %w", err)
-			}
-		}
-
-		return nil
-	})
-}
-
 var (
-	ErrInvalidStatus         = errors.New("invalid status")
-	ErrRejectWithoutReason   = errors.New("reject reason required")
-	ErrSelfApproval          = errors.New("cannot approve your own leave")
-	ErrInsufficientLevel     = errors.New("approver does not have sufficient authority")
-	ErrLeaveBalanceNotFound  = errors.New("leave balance not found")
-	ErrLeaveQuotaExceeded    = errors.New("leave quota exceeded")
-	ErrRejectReasonRequired  = errors.New("reject reason required")
-	ErrInsufficientAuthority = errors.New("insufficient authority")
-	ErrLeaveBalanceExhausted = errors.New("leave balance exhausted")
+	ErrInvalidStatus        = errors.New("invalid status")
+	ErrRejectWithoutReason  = errors.New("reject reason required")
+	ErrSelfApproval         = errors.New("cannot approve your own leave")
+	ErrInsufficientLevel    = errors.New("approver does not have sufficient authority")
+	ErrLeaveBalanceNotFound = errors.New("leave balance not found")
+	ErrLeaveQuotaExceeded   = errors.New("leave quota exceeded")
+
+	// Names used by the handler; the same values, so errors.Is matches.
+	ErrRejectReasonRequired  = ErrRejectWithoutReason
+	ErrInsufficientAuthority = ErrInsufficientLevel
+	ErrLeaveBalanceExhausted = ErrLeaveQuotaExceeded
 )
 
-func (s *WorkLeaveManagementService) ApproveWorkLeave(userID, employeeID, companyProfileID, workLeaveID uuid.UUID, req dto.ApproveWorkLeaveRequest, ipAddress string) (*dto.WorkLeavePayload, error) {
-
-	tx := s.DB.Begin()
-	if tx.Error != nil {
-		return nil, tx.Error
+// canDecideLeave allows administrators, or a manager ranked above the requester.
+func canDecideLeave(approver, requester *models.Employee) bool {
+	if isAdminEmployee(approver) {
+		return true
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
+	if approver.Position == nil || !approver.Position.IsManagerial {
+		return false
+	}
+	requesterLevel := 0
+	if requester.Position != nil {
+		requesterLevel = requester.Position.Level
+	}
+	return approver.Position.Level > requesterLevel
+}
 
-	// ===== VALIDATION =====
+func (s *WorkLeaveManagementService) ApproveWorkLeave(userID, employeeID, companyProfileID, workLeaveID uuid.UUID, req dto.ApproveWorkLeaveRequest, ipAddress string) (*dto.WorkLeavePayload, error) {
 	if req.Status != "approved" && req.Status != "rejected" {
-		tx.Rollback()
 		return nil, ErrInvalidStatus
 	}
-
 	if req.Status == "rejected" && strings.TrimSpace(req.ReasonRejection) == "" {
-		tx.Rollback()
 		return nil, ErrRejectWithoutReason
 	}
 
-	// ===== FETCH WORK LEAVE =====
-	var workLeave models.WorkLeave
-	if err := tx.
-		Where("id = ? AND company_profile_id = ?", workLeaveID, companyProfileID).
-		First(&workLeave).Error; err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-
-	var approver models.Employee
-	if err := tx.Preload("Position").
-		Where("user_id = ?", userID).
-		First(&approver).Error; err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-
-	var employee models.Employee
-	if err := tx.Preload("Position").
-		Where("id = ?", workLeave.EmployeeID).
-		First(&employee).Error; err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-
-	if approver.ID == employee.ID {
-		tx.Rollback()
-		return nil, ErrSelfApproval
-	}
-
-	if !approver.Position.IsManagerial ||
-		approver.Position.Level <= employee.Position.Level {
-		tx.Rollback()
-		return nil, ErrInsufficientLevel
-	}
-
-	totalDay := int(workLeave.EndDate.Sub(workLeave.StartDate).Hours()/24) + 1
-	year := workLeave.StartDate.Year()
-
-	if req.Status == "approved" {
-		var leaveBalance models.LeaveBalance
-		if err := tx.
-			Where("employee_id = ? AND year = ?", employee.ID, year).
-			First(&leaveBalance).Error; err != nil {
-			tx.Rollback()
-			return nil, ErrLeaveBalanceNotFound
+	var (
+		workLeave models.WorkLeave
+		employee  models.Employee
+		approver  *models.Employee
+		totalDay  int
+	)
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		// Locked so that two decisions on the same request cannot both pass.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND company_profile_id = ?", workLeaveID, companyProfileID).
+			First(&workLeave).Error; err != nil {
+			return err
+		}
+		if !strings.EqualFold(workLeave.Status, "pending") {
+			return ErrLeaveNotPending
 		}
 
-		if leaveBalance.Used+totalDay > leaveBalance.MaxQuantity {
-			tx.Rollback()
-			return nil, ErrLeaveQuotaExceeded
+		var err error
+		approver, err = loadApprover(tx, userID, companyProfileID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Preload("Position").
+			Where("id = ? AND company_profile_id = ?", workLeave.EmployeeID, companyProfileID).
+			First(&employee).Error; err != nil {
+			return err
+		}
+		if approver.ID == employee.ID {
+			return ErrSelfApproval
+		}
+		if !canDecideLeave(approver, &employee) {
+			return ErrInsufficientAuthority
 		}
 
-		leaveBalance.Used += totalDay
-		if err := tx.Save(&leaveBalance).Error; err != nil {
-			tx.Rollback()
-			return nil, err
+		totalDay = calendarDays(workLeave.StartDate, workLeave.EndDate)
+		if req.Status == "approved" {
+			var balance models.LeaveBalance
+			if err := tx.Where("employee_id = ? AND year = ?", employee.ID, workLeave.StartDate.Year()).
+				First(&balance).Error; err != nil {
+				return ErrLeaveBalanceNotFound
+			}
+			// One conditional update, so the quota holds under concurrency.
+			result := tx.Model(&models.LeaveBalance{}).
+				Where("id = ? AND used + ? <= max_quantity", balance.ID, totalDay).
+				Updates(map[string]any{"used": gorm.Expr("used + ?", totalDay), "updated_at": time.Now()})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return ErrLeaveQuotaExceeded
+			}
 		}
-	}
 
-	workLeave.Status = req.Status
-	workLeave.ApprovedBy = &approver.ID
-	workLeave.ReasonRejection = req.ReasonRejection
-
-	if err := tx.Save(&workLeave).Error; err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-
-	if err := tx.Commit().Error; err != nil {
+		result := tx.Model(&models.WorkLeave{}).
+			Where("id = ? AND LOWER(status) = ?", workLeave.ID, "pending").
+			Updates(map[string]any{
+				"status":           req.Status,
+				"approved_by":      approver.ID,
+				"reason_rejection": req.ReasonRejection,
+				"updated_at":       time.Now(),
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrLeaveNotPending
+		}
+		workLeave.Status = req.Status
+		workLeave.ReasonRejection = req.ReasonRejection
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 

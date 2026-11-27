@@ -4,7 +4,6 @@ import (
 	"humadify/internal/dto"
 	"humadify/internal/middleware"
 	"humadify/internal/pages/services"
-	"humadify/internal/utils"
 	"log"
 	"net/http"
 
@@ -15,10 +14,10 @@ import (
 
 type AuthHandler struct {
 	AuthService services.AuthServiceInterface
-	Enforcer    *casbin.Enforcer
+	Enforcer    *casbin.SyncedEnforcer
 }
 
-func NewAuthHandler(authService services.AuthServiceInterface, enforcer *casbin.Enforcer) *AuthHandler {
+func NewAuthHandler(authService services.AuthServiceInterface, enforcer *casbin.SyncedEnforcer) *AuthHandler {
 	return &AuthHandler{
 		AuthService: authService,
 		Enforcer:    enforcer,
@@ -44,12 +43,12 @@ func (h *AuthHandler) OAuthLoginHandler(c *gin.Context) {
 		log.Printf("[ERROR] OAuth Login | Payload tidak valid: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "Payload permintaan tidak valid",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -61,7 +60,7 @@ func (h *AuthHandler) OAuthLoginHandler(c *gin.Context) {
 			ipAddress, err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "Token Firebase tidak valid atau kadaluarsa",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -70,9 +69,12 @@ func (h *AuthHandler) OAuthLoginHandler(c *gin.Context) {
 	if err != nil {
 		log.Printf("[ERROR] OAuth Login | Gagal memproses login\nUID: %s \nIP: %s \nAlasan: %v",
 			token.UID, ipAddress, err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "Gagal memproses login",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -100,12 +102,12 @@ func (h *AuthHandler) LoginManualHandler(c *gin.Context) {
 		log.Printf("[ERROR] Login Manual | Payload permintaan tidak valid: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "Payload permintaan tidak valid",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -113,9 +115,12 @@ func (h *AuthHandler) LoginManualHandler(c *gin.Context) {
 	resp, err := h.AuthService.LoginManual(req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] Login Manual | Gagal memproses permintaan login \nEmail: %s \nIP: %s \nAlasan: %v", req.Email, ipAddress, err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "Gagal memproses permintaan login",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -145,12 +150,12 @@ func (h *AuthHandler) VerifyOTPHandler(c *gin.Context) {
 		log.Printf("[ERROR] Verify OTP | user id: %s tidak valid \nAlasan: %v", userIDParam, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -160,7 +165,7 @@ func (h *AuthHandler) VerifyOTPHandler(c *gin.Context) {
 		log.Printf("[ERROR] Verify OTP | Payload permintaan tidak valid \nuser id: %s \nAlasan: %v", userID, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -168,9 +173,12 @@ func (h *AuthHandler) VerifyOTPHandler(c *gin.Context) {
 	resp, err := h.AuthService.VerifyOTP(userID, req.OTP, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] Verify OTP | Gagal memverifikasi OTP \nuser id: %s \nIP: %s \nAlasan: %v", userID, ipAddress, err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "unauthorized, invalid or expired OTP",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -198,12 +206,12 @@ func (h *AuthHandler) ResendOTPHandler(c *gin.Context) {
 		log.Printf("[ERROR] Resend OTP | user id: %s tidak valid \nAlasan: %v", userIDParam, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "user id tidak valid",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -211,9 +219,12 @@ func (h *AuthHandler) ResendOTPHandler(c *gin.Context) {
 	resp, err := h.AuthService.ResendOTP(userID, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] Resend OTP | Gagal mengirim ulang OTP \nuser id: %s \nIP: %s \nAlasan: %v", userID, ipAddress, err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "gagal mengirim ulang OTP",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -243,9 +254,20 @@ func (h *AuthHandler) LogoutHandler(c *gin.Context) {
 		return
 	}
 
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
+	}
+
+	var body struct {
+		RefreshToken string `json:"refreshToken"`
+	}
+	if err := c.ShouldBindJSON(&body); err == nil && body.RefreshToken != "" {
+		if err := h.AuthService.RevokeRefreshToken(c.Request.Context(), body.RefreshToken); err != nil {
+			log.Printf("[ERROR] revoke refresh token: %v", err)
+			c.JSON(http.StatusInternalServerError, dto.Error{Message: "logout failed"})
+			return
+		}
 	}
 
 	if err := h.AuthService.Logout(c.Request.Context(), token, ipAddress); err != nil {

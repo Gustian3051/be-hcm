@@ -77,10 +77,10 @@ func (s *AttendanceRuleService) CreateAttendanceRule(userID, companyProfileID uu
 			CompanyProfileID: companyProfileID,
 			OfficeLatitude:   req.OfficeLatitude,
 			OfficeLongitude:  req.OfficeLongitude,
-			RadiusMeters:     req.RadiusMeters,
-			MaxLateMinutes:   req.MaxLateMinutes,
-			MaxLateCheckIn:   req.MaxLateCheckIn,
-			MaxLateCheckOut:  req.MaxLateCheckOut,
+			RadiusMeters:     intValue(req.RadiusMeters),
+			MaxLateMinutes:   intValue(req.MaxLateMinutes),
+			MaxLateCheckIn:   intValue(req.MaxLateCheckIn),
+			MaxLateCheckOut:  intValue(req.MaxLateCheckOut),
 			CreatedAt:        now,
 			UpdatedAt:        now,
 		}
@@ -134,10 +134,10 @@ func (s *AttendanceRuleService) UpdateAttendanceRule(userID, attendanceRuleID, c
 		updates := map[string]interface{}{
 			"office_latitude":    req.OfficeLatitude,
 			"office_longitude":   req.OfficeLongitude,
-			"radius_meters":      req.RadiusMeters,
-			"max_late_minutes":   req.MaxLateMinutes,
-			"max_late_check_in":  req.MaxLateCheckIn,
-			"max_late_check_out": req.MaxLateCheckOut,
+			"radius_meters":      intValue(req.RadiusMeters),
+			"max_late_minutes":   intValue(req.MaxLateMinutes),
+			"max_late_check_in":  intValue(req.MaxLateCheckIn),
+			"max_late_check_out": intValue(req.MaxLateCheckOut),
 			"updated_at":         time.Now(),
 		}
 
@@ -189,4 +189,11 @@ func (s *AttendanceRuleService) DeleteAttendanceRule(userID, attendanceRuleID, c
 			tx, userID, companyProfileID, "Hapus aturan absen", ipAddress,
 		)
 	})
+}
+
+func intValue(value *int) int {
+	if value == nil {
+		return 0
+	}
+	return *value
 }

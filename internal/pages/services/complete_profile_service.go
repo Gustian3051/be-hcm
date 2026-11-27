@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrProfileAlreadyCompleted = errors.New("profile already completed")
@@ -24,7 +25,7 @@ type CompleteProfileServiceInterface interface {
 		ctx context.Context,
 		userID uuid.UUID,
 		req dto.CompleteProfileRequest,
-		enforcer *casbin.Enforcer,
+		enforcer *casbin.SyncedEnforcer,
 		ipAddress string,
 	) (*dto.AuthResponse, error)
 }
@@ -45,7 +46,7 @@ func (s *CompleteProfileService) CompleteProfile(
 	ctx context.Context,
 	userID uuid.UUID,
 	req dto.CompleteProfileRequest,
-	enforcer *casbin.Enforcer,
+	enforcer *casbin.SyncedEnforcer,
 	ipAddress string,
 ) (*dto.AuthResponse, error) {
 	if s.DB == nil {
@@ -56,9 +57,11 @@ func (s *CompleteProfileService) CompleteProfile(
 	}
 
 	var response *dto.AuthResponse
+	var companyID uuid.UUID
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user models.User
-		if err := tx.First(&user, "id = ?", userID).Error; err != nil {
+		// Locked so that parallel requests cannot create two companies.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", userID).Error; err != nil {
 			return fmt.Errorf("find user: %w", err)
 		}
 		if !user.NeedsProfile {
@@ -69,6 +72,7 @@ func (s *CompleteProfileService) CompleteProfile(
 		if err != nil {
 			return fmt.Errorf("create company: %w", err)
 		}
+		companyID = company.ID
 		if err := utils.SeedWorkDays(tx, company.ID); err != nil {
 			return fmt.Errorf("seed work days: %w", err)
 		}
@@ -84,10 +88,11 @@ func (s *CompleteProfileService) CompleteProfile(
 			return fmt.Errorf("create employee: %w", err)
 		}
 		employee.FullName = req.Name
+		employee.PhoneNumber = &req.PhoneNumber
 		if err := tx.Save(&employee).Error; err != nil {
 			return fmt.Errorf("update employee: %w", err)
 		}
-		if err := utils.CreateLeaveTicket(tx, company.ID, employee.ID, 12); err != nil {
+		if err := utils.CreateLeaveTicket(tx, company.ID, employee.ID, utils.DefaultLeaveQuota); err != nil {
 			return fmt.Errorf("create leave balance: %w", err)
 		}
 
@@ -116,19 +121,6 @@ func (s *CompleteProfileService) CompleteProfile(
 		}
 		if err := tx.Preload("Permissions").First(&role, "id = ?", role.ID).Error; err != nil {
 			return fmt.Errorf("load role permissions: %w", err)
-		}
-
-		domain := "company:" + company.ID.String()
-		roleKey := "role:" + role.Name + "_" + company.ID.String()
-		userKey := "user:" + user.ID.String()
-		if _, err := enforcer.AddPolicy(roleKey, domain, "*", "*"); err != nil {
-			return fmt.Errorf("add admin policy: %w", err)
-		}
-		if _, err := enforcer.AddGroupingPolicy(userKey, roleKey, domain); err != nil {
-			return fmt.Errorf("assign admin role: %w", err)
-		}
-		if err := enforcer.SavePolicy(); err != nil {
-			return fmt.Errorf("save authorization policy: %w", err)
 		}
 
 		permissionNames := make([]string, len(role.Permissions))
@@ -173,6 +165,8 @@ func (s *CompleteProfileService) CompleteProfile(
 	if err != nil {
 		return nil, err
 	}
+
+	syncPolicies(s.DB, enforcer, companyID)
 
 	if s.Redis != nil {
 		if err := s.Redis.Del(ctx, "user_profile_complete:"+userID.String()).Err(); err != nil {

@@ -43,7 +43,7 @@ func (h *WorkLeaveManagementHandler) DetailWorkLeaveHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company id format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -52,7 +52,7 @@ func (h *WorkLeaveManagementHandler) DetailWorkLeaveHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work leave id format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -61,7 +61,7 @@ func (h *WorkLeaveManagementHandler) DetailWorkLeaveHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to get work leave",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -93,7 +93,7 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -102,7 +102,7 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -111,7 +111,7 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -120,7 +120,7 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work leave ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -129,7 +129,7 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request body",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -143,6 +143,9 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 		ApproveWorkLeave(userID, employeeID, companyProfileID, workLeaveID, req, ipAddress)
 
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 
 		switch {
 		case errors.Is(err, services.ErrSelfApproval),
@@ -169,7 +172,7 @@ func (h *WorkLeaveManagementHandler) ApproveOrRejectWorkLeaveHandler(c *gin.Cont
 			log.Printf("[ERROR] approve failed: %v", err)
 			c.JSON(http.StatusInternalServerError, dto.Error{
 				Message: "failed to approve or reject",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 			return
 		}
@@ -197,7 +200,7 @@ func (h *WorkLeaveManagementHandler) DataWorkLeavesHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAllWorkLeavesHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -206,9 +209,12 @@ func (h *WorkLeaveManagementHandler) DataWorkLeavesHandler(c *gin.Context) {
 	workLeaves, err := h.WorkLeaveManagementService.DataWorkLeave(ctx, companyProfileID)
 	if err != nil {
 		log.Printf("[ERROR] GetAllWorkLeavesHandler - failed to fetch work leaves: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch work leaves",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"humadify/helpers"
 	"humadify/internal/dto"
 	"humadify/internal/models"
+	"humadify/internal/utils"
 )
 
 type AttendanceManagementServiceInterface interface {
@@ -34,11 +35,17 @@ func (s *AttendanceManagementService) DataAttendance(ctx context.Context, compan
 		Preload("Employee").
 		Preload("Shift").
 		Where("company_profile_id = ?", companyProfileID).
+		Scopes(utils.Paginate(ctx)).
 		Order("created_at DESC").
 		Find(&attendances).Error
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to get attendance records: %w", err)
+	}
+
+	var total int64
+	if err := s.DB.WithContext(ctx).Model(&models.Attendance{}).Where("company_profile_id = ?", companyProfileID).Count(&total).Error; err != nil {
+		return nil, fmt.Errorf("failed to count attendance records: %w", err)
 	}
 
 	result := make([]dto.AttendanceInfo, 0, len(attendances))
@@ -104,7 +111,7 @@ func (s *AttendanceManagementService) DataAttendance(ctx context.Context, compan
 	}
 
 	return &dto.DataAttendance{
-		Count: len(result),
+		Count: int(total),
 		Data:  result,
 	}, nil
 }

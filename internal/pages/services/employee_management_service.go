@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"log"
 	"mime/multipart"
+	"reflect"
 	"strings"
 	"time"
 
+	"humadify/database"
 	"humadify/helpers"
 	"humadify/internal/dto"
 	"humadify/internal/models"
@@ -20,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type EmployeeManagementServiceInterface interface {
@@ -31,16 +34,16 @@ type EmployeeManagementServiceInterface interface {
 	DetailEmployee(ctx context.Context, userID, companyProfileID uuid.UUID) (*dto.EmployeeDetailResponse, error)
 
 	GenerateEmployeeTemplate(userID, companyProfileID uuid.UUID, ipAddress string) (*bytes.Buffer, error)
-	ImportEmployees(userID, companyProfileID uuid.UUID, ipAddress string, file multipart.File) ([]dto.EmployeePayload, error)
+	ImportEmployees(userID, companyProfileID uuid.UUID, ipAddress string, file multipart.File) (*dto.ImportResult, error)
 	ExportEmployees(ctx context.Context, companyProfileID uuid.UUID) (*bytes.Buffer, error)
 }
 
 type EmployeeManagementService struct {
 	DB       *gorm.DB
-	Enforcer *casbin.Enforcer
+	Enforcer *casbin.SyncedEnforcer
 }
 
-func NewEmployeeManagementService(db *gorm.DB, enforcer *casbin.Enforcer) EmployeeManagementServiceInterface {
+func NewEmployeeManagementService(db *gorm.DB, enforcer *casbin.SyncedEnforcer) EmployeeManagementServiceInterface {
 	return &EmployeeManagementService{
 		DB:       db,
 		Enforcer: enforcer,
@@ -48,6 +51,16 @@ func NewEmployeeManagementService(db *gorm.DB, enforcer *casbin.Enforcer) Employ
 }
 
 func (s *EmployeeManagementService) CreateEmployee(userID, companyProfileID uuid.UUID, req dto.EmployeeRequest, ipAddress string) (*dto.EmployeePayload, error) {
+	resp, err := s.createEmployee(userID, companyProfileID, req, ipAddress)
+	if err != nil {
+		return nil, err
+	}
+	syncPolicies(s.DB, s.Enforcer, companyProfileID)
+	return resp, nil
+}
+
+func (s *EmployeeManagementService) createEmployee(userID, companyProfileID uuid.UUID, req dto.EmployeeRequest, ipAddress string) (*dto.EmployeePayload, error) {
+	req.Email = normalizeEmail(req.Email)
 	var (
 		emailToSend   string
 		emailBody     string
@@ -77,17 +90,20 @@ func (s *EmployeeManagementService) CreateEmployee(userID, companyProfileID uuid
 		deptID, _ := uuid.Parse(req.DepartmentID)
 
 		var role models.Role
-		if err := tx.First(&role, "id = ?", roleID).Error; err != nil {
+		if err := tx.First(&role, "id = ? AND company_profile_id = ?", roleID, companyProfileID).Error; err != nil {
 			return fmt.Errorf("role not found: %w", err)
+		}
+		if err := requireGrantsForRole(tx, userID, companyProfileID, role.ID); err != nil {
+			return err
 		}
 
 		var position models.Position
-		if err := tx.First(&position, "id = ?", positionID).Error; err != nil {
+		if err := tx.First(&position, "id = ? AND company_profile_id = ?", positionID, companyProfileID).Error; err != nil {
 			return fmt.Errorf("position not found: %w", err)
 		}
 
 		var department models.Department
-		if err := tx.First(&department, "id = ?", deptID).Error; err != nil {
+		if err := tx.First(&department, "id = ? AND company_profile_id = ?", deptID, companyProfileID).Error; err != nil {
 			return fmt.Errorf("department not found: %w", err)
 		}
 
@@ -153,6 +169,10 @@ func (s *EmployeeManagementService) CreateEmployee(userID, companyProfileID uuid
 			return fmt.Errorf("failed to create employee: %w", err)
 		}
 
+		if err := utils.CreateLeaveTicket(tx, companyProfileID, employee.ID, utils.DefaultLeaveQuota); err != nil {
+			return err
+		}
+
 		joined := ""
 		if employee.JoinedDate != nil {
 			joined = employee.JoinedDate.Format("2006-01-02")
@@ -195,6 +215,7 @@ func (s *EmployeeManagementService) CreateEmployee(userID, companyProfileID uuid
 }
 
 func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyProfileID uuid.UUID, req dto.EmployeeRequest, ipAddress string) (*dto.EmployeePayload, error) {
+	req.Email = normalizeEmail(req.Email)
 	var resp *dto.EmployeePayload
 
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -213,6 +234,15 @@ func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyPr
 
 		if employee.User == nil {
 			return fmt.Errorf("associated user not found for employee")
+		}
+
+		// Nobody may change an account that holds more access than their own.
+		currentRole, currentPermissions, err := roleWithPermissions(tx, employee.RoleID, companyProfileID)
+		if err != nil {
+			return err
+		}
+		if err := requireGrants(tx, userID, companyProfileID, currentPermissions); err != nil {
+			return err
 		}
 
 		// Update Email
@@ -246,7 +276,7 @@ func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyPr
 				return fmt.Errorf("invalid departmentId")
 			}
 			var dept models.Department
-			if err := tx.First(&dept, "id = ?", deptID).Error; err != nil {
+			if err := tx.First(&dept, "id = ? AND company_profile_id = ?", deptID, companyProfileID).Error; err != nil {
 				return fmt.Errorf("department not found")
 			}
 			employee.DepartmentID = &deptID
@@ -263,8 +293,18 @@ func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyPr
 				return fmt.Errorf("invalid roleId")
 			}
 			var rl models.Role
-			if err := tx.First(&rl, "id = ?", roleID).Error; err != nil {
+			if err := tx.First(&rl, "id = ? AND company_profile_id = ?", roleID, companyProfileID).Error; err != nil {
 				return fmt.Errorf("role not found")
+			}
+			if roleID != employee.RoleID {
+				if err := requireGrantsForRole(tx, userID, companyProfileID, roleID); err != nil {
+					return err
+				}
+				if isAdminRoleName(currentRole.Name) {
+					if err := requireAnotherAdmin(tx, companyProfileID, currentRole.ID, employee.ID); err != nil {
+						return err
+					}
+				}
 			}
 			employee.RoleID = roleID
 			role = &rl
@@ -280,7 +320,7 @@ func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyPr
 				return fmt.Errorf("invalid positionId")
 			}
 			var pos models.Position
-			if err := tx.First(&pos, "id = ?", posID).Error; err != nil {
+			if err := tx.First(&pos, "id = ? AND company_profile_id = ?", posID, companyProfileID).Error; err != nil {
 				return fmt.Errorf("position not found")
 			}
 			employee.PositionID = &posID
@@ -307,7 +347,7 @@ func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyPr
 		}
 
 		employee.UpdatedAt = time.Now()
-		if err := tx.Save(&employee).Error; err != nil {
+		if err := tx.Omit(clause.Associations).Save(&employee).Error; err != nil {
 			return fmt.Errorf("failed to update employee: %w", err)
 		}
 
@@ -371,13 +411,16 @@ func (s *EmployeeManagementService) UpdateEmployee(userID, employeeID, companyPr
 		return nil, err
 	}
 
+	syncPolicies(s.DB, s.Enforcer, companyProfileID)
+
 	return resp, nil
 }
 
 func (s *EmployeeManagementService) DeleteEmployee(userID, employeeID, companyProfileID uuid.UUID, ipAddress string) error {
 	ctx := context.Background()
 
-	return s.DB.Transaction(func(tx *gorm.DB) error {
+	var deletedUserID uuid.UUID
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		// 1. Cek apakah employee ada
 		var employee models.Employee
 		if err := tx.WithContext(ctx).
@@ -390,6 +433,24 @@ func (s *EmployeeManagementService) DeleteEmployee(userID, employeeID, companyPr
 			return fmt.Errorf("failed to fetch employee: %w", err)
 		}
 
+		role, permissions, err := roleWithPermissions(tx, employee.RoleID, companyProfileID)
+		if err != nil {
+			return err
+		}
+		if err := requireGrants(tx, userID, companyProfileID, permissions); err != nil {
+			return err
+		}
+		if isAdminRoleName(role.Name) {
+			if err := requireAnotherAdmin(tx, companyProfileID, role.ID, employee.ID); err != nil {
+				return err
+			}
+		}
+		deletedUserID = employee.UserID
+
+		if err := handOverWork(tx, userID, companyProfileID, employee.ID); err != nil {
+			return err
+		}
+
 		// 2. Hapus data terkait terlebih dahulu (CASCADE manual)
 		// Hapus shift assignments
 		if err := tx.Where("employee_id = ?", employeeID).Delete(&models.ShiftAssignment{}).Error; err != nil {
@@ -398,13 +459,17 @@ func (s *EmployeeManagementService) DeleteEmployee(userID, employeeID, companyPr
 
 		// Hapus attendance records jika ada
 		if err := tx.Where("employee_id = ?", employeeID).Delete(&models.Attendance{}).Error; err != nil {
-			// Log warning saja, jangan gagal keseluruhan
-			log.Printf("Warning: failed to delete attendance records: %v", err)
+			return fmt.Errorf("failed to delete attendance records: %w", err)
 		}
 
 		// Hapus leave requests jika ada
 		if err := tx.Where("employee_id = ?", employeeID).Delete(&models.WorkLeave{}).Error; err != nil {
-			log.Printf("Warning: failed to delete leave requests: %v", err)
+			return fmt.Errorf("failed to delete leave requests: %w", err)
+		}
+
+		// After the leave requests, which reference the balance.
+		if err := tx.Where("employee_id = ?", employeeID).Delete(&models.LeaveBalance{}).Error; err != nil {
+			return fmt.Errorf("failed to delete leave balances: %w", err)
 		}
 
 		// 3. Hapus employee
@@ -420,9 +485,11 @@ func (s *EmployeeManagementService) DeleteEmployee(userID, employeeID, companyPr
 
 		if associatedUserID != uuid.Nil {
 			var count int64
-			tx.Model(&models.Employee{}).
+			if err := tx.Model(&models.Employee{}).
 				Where("user_id = ?", associatedUserID).
-				Count(&count)
+				Count(&count).Error; err != nil {
+				return fmt.Errorf("failed to check other employee records: %w", err)
+			}
 
 			if count == 0 {
 				if err := tx.Delete(&models.User{}, "id = ?", associatedUserID).Error; err != nil {
@@ -439,6 +506,13 @@ func (s *EmployeeManagementService) DeleteEmployee(userID, employeeID, companyPr
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	syncPolicies(s.DB, s.Enforcer, companyProfileID)
+	s.endSessions(ctx, deletedUserID)
+	return nil
 }
 
 func (s *EmployeeManagementService) DataEmployee(ctx context.Context, userID, companyProfileID uuid.UUID) (*dto.DataEmployee, error) {
@@ -453,10 +527,16 @@ func (s *EmployeeManagementService) DataEmployee(ctx context.Context, userID, co
 		Preload("CompanyProfile").
 		Preload("ShiftAssignments.Shift").
 		Where("company_profile_id = ?", companyProfileID).
+		Scopes(utils.Paginate(ctx)).
 		Find(&employees).Error
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to get employees: %w", err)
+	}
+
+	var total int64
+	if err := s.DB.WithContext(ctx).Model(&models.Employee{}).Where("company_profile_id = ?", companyProfileID).Count(&total).Error; err != nil {
+		return nil, fmt.Errorf("failed to count employees: %w", err)
 	}
 
 	responses := make([]dto.EmployeePayload, 0, len(employees))
@@ -525,7 +605,7 @@ func (s *EmployeeManagementService) DataEmployee(ctx context.Context, userID, co
 	}
 
 	return &dto.DataEmployee{
-		Count: len(responses),
+		Count: int(total),
 		Data:  responses,
 	}, nil
 }
@@ -547,6 +627,10 @@ func (s *EmployeeManagementService) DetailEmployee(ctx context.Context, employee
 			return nil, fmt.Errorf("employee not found")
 		}
 		return nil, fmt.Errorf("failed to get employee detail: %w", err)
+	}
+
+	if emp.User == nil {
+		emp.User = &models.User{}
 	}
 
 	// Ambil shift aktif
@@ -793,9 +877,9 @@ func (s *EmployeeManagementService) GenerateEmployeeTemplate(userID, companyProf
 	return &buf, nil
 }
 
-func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uuid.UUID, ipAddress string, file multipart.File) ([]dto.EmployeePayload, error) {
+func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uuid.UUID, ipAddress string, file multipart.File) (*dto.ImportResult, error) {
 
-	f, err := excelize.OpenReader(file)
+	f, err := excelize.OpenReader(file, excelize.Options{UnzipSizeLimit: 50 << 20, UnzipXMLSizeLimit: 20 << 20})
 	if err != nil {
 		return nil, fmt.Errorf("failed to read Excel file: %w", err)
 	}
@@ -816,6 +900,10 @@ func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uui
 	}
 	if len(rows) < 2 {
 		return nil, fmt.Errorf("no data found in Excel file")
+	}
+
+	if len(rows)-1 > MaxImportRows {
+		return nil, invalidInput("at most %d rows can be imported at once", MaxImportRows)
 	}
 
 	var (
@@ -870,9 +958,8 @@ func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uui
 	// ============================================================
 	for i, row := range rows[1:] {
 
-		if len(row) < 8 {
-			failedRows = append(failedRows, fmt.Sprintf("Row %d: incomplete data", i+2))
-			continue
+		for len(row) < 8 {
+			row = append(row, "")
 		}
 
 		email := strings.TrimSpace(row[0])
@@ -934,7 +1021,7 @@ func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uui
 			JoinedDate:       joined,
 		}
 
-		resp, err := s.CreateEmployee(userID, companyProfileID, req, ipAddress)
+		resp, err := s.createEmployee(userID, companyProfileID, req, ipAddress)
 		if err != nil {
 			failedRows = append(failedRows,
 				fmt.Sprintf("Row %d failed: %v", i+2, err))
@@ -943,6 +1030,8 @@ func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uui
 
 		successList = append(successList, *resp)
 	}
+
+	syncPolicies(s.DB, s.Enforcer, companyProfileID)
 
 	// Log
 	_ = utils.LogAction(
@@ -953,7 +1042,7 @@ func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uui
 		ipAddress,
 	)
 
-	return successList, nil
+	return &dto.ImportResult{Count: len(successList), Data: successList, Errors: failedRows}, nil
 }
 
 // func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uuid.UUID, ipAddress string, file multipart.File) ([]dto.EmployeePayload, error) {
@@ -1069,7 +1158,7 @@ func (s *EmployeeManagementService) ImportEmployees(userID, companyProfileID uui
 // 		}
 
 // 		// === CREATE EMPLOYEE ===
-// 		resp, err := s.CreateEmployee(userID, companyProfileID, req, ipAddress)
+// 		resp, err := s.createEmployee(userID, companyProfileID, req, ipAddress)
 // 		if err != nil {
 // 			failedRows = append(failedRows, fmt.Sprintf("Row %d failed: %v", i+2, err))
 // 			continue
@@ -1224,7 +1313,7 @@ func (s *EmployeeManagementService) ExportEmployees(ctx context.Context, company
 
 		for j, val := range data {
 			cell, _ := excelize.CoordinatesToCellName(j+1, row)
-			f.SetCellValue(sheet, cell, val)
+			f.SetCellValue(sheet, cell, cellValue(val))
 		}
 	}
 
@@ -1557,3 +1646,65 @@ func (s *EmployeeManagementService) ExportEmployees(ctx context.Context, company
 // 		Data:  payloads,
 // 	}, nil
 // }
+
+// endSessions signs a removed user out everywhere.
+func (s *EmployeeManagementService) endSessions(ctx context.Context, userID uuid.UUID) {
+	if userID == uuid.Nil {
+		return
+	}
+	if err := utils.RevokeUserSessions(ctx, database.RedisClient, userID.String()); err != nil {
+		log.Printf("[ERROR] revoke sessions of user %s: %v", userID, err)
+		return
+	}
+	if err := database.RedisClient.Del(ctx, "user_profile_complete:"+userID.String()).Err(); err != nil {
+		log.Printf("[WARN] clear profile cache of user %s: %v", userID, err)
+	}
+}
+
+// cellValue turns the optional model fields into what Excel should show; passing
+// a pointer to excelize would print its address.
+func cellValue(value any) any {
+	reflected := reflect.ValueOf(value)
+	if reflected.Kind() != reflect.Pointer {
+		return value
+	}
+	if reflected.IsNil() {
+		return ""
+	}
+	element := reflected.Elem().Interface()
+	if moment, ok := element.(time.Time); ok {
+		return moment.Format("2006-01-02")
+	}
+	return element
+}
+
+// MaxImportRows keeps an import within the request timeout: every row hashes a
+// password.
+const MaxImportRows = 200
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// handOverWork moves plans and tasks of a leaving employee to the person removing
+// them (or another colleague), so deleting the account does not delete team work.
+func handOverWork(tx *gorm.DB, actorUserID, companyID, leavingID uuid.UUID) error {
+	var successor models.Employee
+	err := tx.Select("id").Where("company_profile_id = ? AND id <> ? AND user_id = ?", companyID, leavingID, actorUserID).
+		First(&successor).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = tx.Select("id").Where("company_profile_id = ? AND id <> ?", companyID, leavingID).First(&successor).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("find successor: %w", err)
+	}
+	for _, model := range []any{&models.WorkPlan{}, &models.WorkTask{}} {
+		if err := tx.Model(model).Where("created_by_id = ?", leavingID).UpdateColumn("created_by_id", successor.ID).Error; err != nil {
+			return fmt.Errorf("hand over work: %w", err)
+		}
+	}
+	return nil
+}

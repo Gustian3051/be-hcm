@@ -43,7 +43,7 @@ func (h *AttendanceHandler) GetEmployeeActiveShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetEmployeeActiveShiftHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "Invalid user ID format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -54,7 +54,7 @@ func (h *AttendanceHandler) GetEmployeeActiveShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetEmployeeActiveShiftHandler - invalid employee ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "Invalid employee ID format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -65,7 +65,7 @@ func (h *AttendanceHandler) GetEmployeeActiveShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetEmployeeActiveShiftHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "Invalid company profile ID format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -73,9 +73,12 @@ func (h *AttendanceHandler) GetEmployeeActiveShiftHandler(c *gin.Context) {
 	resp, err := h.AttendanceService.GetEmployeeActiveShift(userID, employeeID, companyProfileID)
 	if err != nil {
 		log.Printf("[ERROR] GetEmployeeActiveShiftHandler - failed to retrieve active shift: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "Failed to retrieve active shift information",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -108,7 +111,7 @@ func (h *AttendanceHandler) CheckInHandler(c *gin.Context) {
 	var req dto.AttendanceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		log.Printf("[ERROR] CheckInHandler - invalid request payload: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid request payload", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid request payload", Detail: publicDetail(err)})
 		return
 	}
 
@@ -116,7 +119,7 @@ func (h *AttendanceHandler) CheckInHandler(c *gin.Context) {
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
 		log.Printf("[ERROR] CheckInHandler - invalid user ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: publicDetail(err)})
 		return
 	}
 
@@ -124,7 +127,7 @@ func (h *AttendanceHandler) CheckInHandler(c *gin.Context) {
 	employeeID, err := uuid.Parse(employeeIDStr)
 	if err != nil {
 		log.Printf("[ERROR] CheckInHandler - invalid employee ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid employee ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid employee ID", Detail: publicDetail(err)})
 		return
 	}
 
@@ -138,14 +141,17 @@ func (h *AttendanceHandler) CheckInHandler(c *gin.Context) {
 	companyProfileID, err := uuid.Parse(companyProfileIDStr)
 	if err != nil {
 		log.Printf("[ERROR] CheckInHandler - invalid company profile ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company profile ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company profile ID", Detail: publicDetail(err)})
 		return
 	}
 
 	resp, err := h.AttendanceService.CheckInAttendance(userID, employeeID, companyProfileID, req)
 	if err != nil {
 		log.Printf("[ERROR] CheckInHandler - failed to check-in: %v", err)
-		c.JSON(http.StatusInternalServerError, dto.Error{Message: "failed to check-in", Detail: err.Error()})
+		if respondKnownError(c, err) {
+			return
+		}
+		c.JSON(http.StatusInternalServerError, dto.Error{Message: "failed to check-in", Detail: publicDetail(err)})
 		return
 	}
 
@@ -172,7 +178,7 @@ func (h *AttendanceHandler) CheckOutHandler(c *gin.Context) {
 	var req dto.AttendanceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		log.Printf("[ERROR] CheckOutHandler - invalid request payload: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid request payload", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid request payload", Detail: publicDetail(err)})
 		return
 	}
 
@@ -180,7 +186,7 @@ func (h *AttendanceHandler) CheckOutHandler(c *gin.Context) {
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
 		log.Printf("[ERROR] CheckOutHandler - invalid user ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: publicDetail(err)})
 		return
 	}
 
@@ -188,7 +194,7 @@ func (h *AttendanceHandler) CheckOutHandler(c *gin.Context) {
 	employeeID, err := uuid.Parse(employeeIDStr)
 	if err != nil {
 		log.Printf("[ERROR] CheckOutHandler - invalid employee ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid employee ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid employee ID", Detail: publicDetail(err)})
 		return
 	}
 
@@ -202,14 +208,17 @@ func (h *AttendanceHandler) CheckOutHandler(c *gin.Context) {
 	companyProfileID, err := uuid.Parse(companyProfileIDStr)
 	if err != nil {
 		log.Printf("[ERROR] CheckOutHandler - invalid company profile ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company profile ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company profile ID", Detail: publicDetail(err)})
 		return
 	}
 
 	resp, err := h.AttendanceService.CheckOutAttendance(userID, employeeID, companyProfileID, req)
 	if err != nil {
 		log.Printf("[ERROR] CheckOutHandler - failed to check-out: %v", err)
-		c.JSON(http.StatusInternalServerError, dto.Error{Message: "failed to check-out", Detail: err.Error()})
+		if respondKnownError(c, err) {
+			return
+		}
+		c.JSON(http.StatusInternalServerError, dto.Error{Message: "failed to check-out", Detail: publicDetail(err)})
 		return
 	}
 
@@ -240,7 +249,7 @@ func (h *AttendanceHandler) HistoryAttendanceHandler(c *gin.Context) {
 		log.Printf("[ERROR] HistoryAttendanceHandler - invalid employee ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -257,18 +266,20 @@ func (h *AttendanceHandler) HistoryAttendanceHandler(c *gin.Context) {
 		log.Printf("[ERROR] HistoryAttendanceHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ctx := c.Request.Context()
-	resp, err := h.AttendanceService.GetAttendanceHistory(ctx, employeeID, companyProfileID)
+	resp, err := h.AttendanceService.GetAttendanceHistory(c.Request.Context(), employeeID, companyProfileID)
 	if err != nil {
 		log.Printf("[ERROR] HistoryAttendanceHandler - failed to fetch attendance history: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch attendance history",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

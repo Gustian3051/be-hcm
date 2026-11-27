@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func EmployeeRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func EmployeeRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 
 	employeeManagementService := services.NewEmployeeManagementService(db, enforcer)
 	employeeManagementHandler := handlers.NewEmployeeManagementHandler(employeeManagementService)

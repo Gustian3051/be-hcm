@@ -67,14 +67,9 @@ func (s *JobVacancyManagementService) CreateJobVacancy(userID, employeeID, compa
 		// ============================
 		// 3. PARSE DATE
 		// ============================
-		publishedAt, err := helpers.ParseFlexibleDate(req.PublishedDate)
+		publishedAt, closedAt, err := vacancyDates(req.PublishedDate, req.ClosedDate)
 		if err != nil {
-			return fmt.Errorf("invalid publishedDate: %w", err)
-		}
-
-		closedAt, err := helpers.ParseFlexibleDate(req.ClosedDate)
-		if err != nil {
-			return fmt.Errorf("invalid closedDate: %w", err)
+			return err
 		}
 
 		// ============================
@@ -97,12 +92,8 @@ func (s *JobVacancyManagementService) CreateJobVacancy(userID, employeeID, compa
 			Description:      req.Description,
 			Qualifications:   datatypes.JSON(qBytes),
 		}
-		if publishedAt != nil {
-			job.PublishedDate = *publishedAt
-		}
-		if closedAt != nil {
-			job.ClosedDate = *closedAt
-		}
+		job.PublishedDate = publishedAt
+		job.ClosedDate = closedAt
 
 		if err := tx.Create(&job).Error; err != nil {
 			return fmt.Errorf("failed to create job vacancy: %w", err)
@@ -181,23 +172,22 @@ func (s *JobVacancyManagementService) UpdateJobVacancy(userID, employeeID, compa
 		// 3. PARSE TANGGAL JIKA DIKIRIMKAN
 		// ============================
 		if req.PublishedDate != "" {
-			parsed, err := helpers.ParseFlexibleDate(req.PublishedDate)
+			parsed, err := vacancyDate(req.PublishedDate, false)
 			if err != nil {
-				return fmt.Errorf("invalid publishedDate: %w", err)
+				return err
 			}
-			if parsed != nil {
-				job.PublishedDate = *parsed
-			}
+			job.PublishedDate = parsed
 		}
 
 		if req.ClosedDate != "" {
-			parsed, err := helpers.ParseFlexibleDate(req.ClosedDate)
+			parsed, err := vacancyDate(req.ClosedDate, true)
 			if err != nil {
-				return fmt.Errorf("invalid closedDate: %w", err)
+				return err
 			}
-			if parsed != nil {
-				job.ClosedDate = *parsed
-			}
+			job.ClosedDate = parsed
+		}
+		if (req.PublishedDate != "" || req.ClosedDate != "") && !job.ClosedDate.After(job.PublishedDate) {
+			return invalidInput("closedDate must be after publishedDate")
 		}
 
 		// ============================
@@ -313,7 +303,15 @@ func (s *JobVacancyManagementService) DeleteJobVacancy(userID, employeeID, compa
 		// ============================
 		// 2. DELETE JOB
 		// ============================
-		if err := tx.Delete(&job).Error; err != nil {
+		var applicants int64
+		if err := tx.Model(&models.Applicant{}).Where("job_vacancy_id = ?", job.ID).Count(&applicants).Error; err != nil {
+			return fmt.Errorf("failed to check applicants: %w", err)
+		}
+		if applicants > 0 {
+			if err := tx.Model(&models.JobVacancy{}).Where("id = ?", job.ID).Update("closed_date", time.Now()).Error; err != nil {
+				return fmt.Errorf("failed to close job vacancy: %w", err)
+			}
+		} else if err := tx.Delete(&job).Error; err != nil {
 			return fmt.Errorf("failed to delete job vacancy: %w", err)
 		}
 

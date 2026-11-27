@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func WorkPlanAndTaskRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func WorkPlanAndTaskRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 	workPlanAndTaskService := services.NewWorkPlanAndWorkTaskService(db)
 	workPlanAndTaskHandler := handlers.NewWorkPlanAndWorkTaskHandler(workPlanAndTaskService)
 

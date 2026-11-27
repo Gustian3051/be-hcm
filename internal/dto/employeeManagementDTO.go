@@ -115,3 +115,10 @@ type EmployeeDetailResponse struct {
 	Allowances        string `json:"allowances"`
 	TotalIncome       string `json:"totalIncome"`
 }
+
+// ImportResult reports the stored employees and why other rows were skipped.
+type ImportResult struct {
+	Count  int               `json:"count"`
+	Data   []EmployeePayload `json:"data"`
+	Errors []string          `json:"errors"`
+}

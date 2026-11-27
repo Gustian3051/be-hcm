@@ -6,7 +6,6 @@ import (
 	"log"
 	"math"
 	"net"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -100,20 +99,6 @@ func CloseGeoIP() {
 	if geoDB != nil {
 		geoDB.Close()
 	}
-}
-
-func GetIPAddress(r *http.Request) string {
-	ip := r.Header.Get("X-Forwarded-For")
-	if ip == "" {
-		ip = r.Header.Get("X-Real-IP")
-	}
-	if ip == "" {
-		ip, _, _ = net.SplitHostPort(r.RemoteAddr)
-	}
-	if strings.Contains(ip, ",") {
-		ip = strings.TrimSpace(strings.Split(ip, ",")[0])
-	}
-	return ip
 }
 
 func GetLocationByIP(ip string) (*LocationData, error) {

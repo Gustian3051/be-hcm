@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func WorkLeaveRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func WorkLeaveRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 	workLeaveService := services.NewWorkLeaveService(db, &config.Cfg)
 	workLeaveHandler := handlers.NewWorkLeaveHandler(workLeaveService)
 
@@ -67,6 +67,13 @@ func WorkLeaveRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB)
 			WithPermission("work-leave", "create"),
 			middleware.CasbinMiddleware(enforcer),
 			workLeaveHandler.CreateWorkLeaveHandler,
+		)
+		// The requester withdraws, so the same permission as creating applies.
+		workLeave.PUT(
+			"/:employee_id/cancel/:work_leave_id",
+			WithPermission("work-leave", "create"),
+			middleware.CasbinMiddleware(enforcer),
+			workLeaveHandler.CancelWorkLeaveHandler,
 		)
 	}
 

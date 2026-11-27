@@ -86,6 +86,10 @@ func (s *ShiftService) CreateShift(ctx context.Context, userID, companyProfileID
 		return nil, fmt.Errorf("invalid shiftEndTime format: %w", err)
 	}
 
+	if dateEnd.Before(dateStart) {
+		return nil, invalidInput("dateEnd must not be before dateStart")
+	}
+
 	var response dto.ShiftInfo
 
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
@@ -94,6 +98,11 @@ func (s *ShiftService) CreateShift(ctx context.Context, userID, companyProfileID
 		if err := tx.Where("shift_name = ? AND company_profile_id = ?", req.ShiftName, companyProfileID).
 			First(&exists).Error; err == nil {
 			return fmt.Errorf("shift '%s' already exists", req.ShiftName)
+		}
+
+		workDayIDs, err := companyIDs(tx, &models.WorkDay{}, req.WorkDayIDs, companyProfileID, "work day")
+		if err != nil {
+			return err
 		}
 
 		shift := models.Shift{
@@ -116,7 +125,7 @@ func (s *ShiftService) CreateShift(ctx context.Context, userID, companyProfileID
 
 		if len(req.WorkDayIDs) > 0 {
 			var workdays []models.WorkDay
-			if err := tx.Where("id IN ?", req.WorkDayIDs).
+			if err := tx.Where("id IN ?", workDayIDs).
 				Find(&workdays).Error; err != nil {
 				return fmt.Errorf("work days not found: %w", err)
 			}
@@ -173,6 +182,24 @@ func (s *ShiftService) DeleteShift(userID, companyProfileID, shiftID uuid.UUID, 
 			Where("id = ? AND company_profile_id = ?", shiftID, companyProfileID).
 			First(&shift).Error; err != nil {
 			return fmt.Errorf("shift not found")
+		}
+
+		var used int64
+		if err := tx.Model(&models.Attendance{}).Where("shift_id = ?", shiftID).Count(&used).Error; err != nil {
+			return fmt.Errorf("check attendance: %w", err)
+		}
+		var patterns int64
+		if err := tx.Model(&models.RollingShiftPattern{}).Where("shift_id = ?", shiftID).Count(&patterns).Error; err != nil {
+			return fmt.Errorf("check rolling patterns: %w", err)
+		}
+		if used+patterns > 0 {
+			if err := tx.Model(&models.Shift{}).Where("id = ?", shiftID).Update("is_active", false).Error; err != nil {
+				return fmt.Errorf("deactivate shift: %w", err)
+			}
+			if err := tx.Model(&models.ShiftAssignment{}).Where("shift_id = ?", shiftID).Update("is_active", false).Error; err != nil {
+				return fmt.Errorf("end shift assignments: %w", err)
+			}
+			return utils.LogAction(tx, userID, companyProfileID, fmt.Sprintf("Menonaktifkan shift %s", shift.ShiftName), ipAddress)
 		}
 
 		if err := tx.Model(&shift).Association("WorkDays").Clear(); err != nil {
@@ -294,11 +321,18 @@ func (s *ShiftService) CreateRollingShiftRule(userID, companyProfileID uuid.UUID
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 
 		var existing int64
-		tx.Model(&models.RollingShiftRule{}).
+		if err := tx.Model(&models.RollingShiftRule{}).
 			Where("company_profile_id = ?", companyProfileID).
-			Count(&existing)
+			Count(&existing).Error; err != nil {
+			return fmt.Errorf("check rolling shift rule: %w", err)
+		}
 		if existing > 0 {
 			return fmt.Errorf("rolling shift rule already exists for this company")
+		}
+
+		departmentID, err := validateRollingRule(tx, companyProfileID, req)
+		if err != nil {
+			return err
 		}
 
 		rule := models.RollingShiftRule{
@@ -307,13 +341,7 @@ func (s *ShiftService) CreateRollingShiftRule(userID, companyProfileID uuid.UUID
 			Period:           models.RollingPeriod(req.Period),
 			CustomPeriodDays: req.CustomPeriodDays,
 			StartDate:        req.StartDate,
-		}
-
-		if len(req.DepartmentIDs) > 0 {
-			deptUUID, err := uuid.Parse(req.DepartmentIDs[0])
-			if err == nil {
-				rule.DepartmentID = &deptUUID
-			}
+			DepartmentID:     departmentID,
 		}
 
 		if err := tx.Create(&rule).Error; err != nil {
@@ -349,36 +377,19 @@ func (s *ShiftService) CreateRollingShiftRule(userID, companyProfileID uuid.UUID
 			return err
 		}
 
-		// Build response
-		var patternsResp []dto.RollingShiftPatternInfo
-		for _, p := range req.Patterns {
-			patternsResp = append(patternsResp, dto.RollingShiftPatternInfo{
-				ID:        uuid.New().String(),
-				Order:     p.Order,
-				ShiftID:   helpers.StringOrEmpty(p.ShiftID),
-				ShiftName: p.ShiftName,
-				CreatedAt: helpers.DateFormat(now),
-				UpdatedAt: helpers.DateFormat(now),
-			})
+		stored, patterns, departments, err := storedRuleInfo(tx, rule.ID)
+		if err != nil {
+			return err
 		}
-
-		var deptsResp []dto.DepartmentInfo
-		if rule.Department != nil {
-			deptsResp = append(deptsResp, dto.DepartmentInfo{
-				ID:   rule.Department.ID.String(),
-				Name: rule.Department.Name,
-			})
-		}
-
 		ruleInfo = dto.RollingShiftRuleInfo{
-			ID:           rule.ID.String(),
+			ID:           stored.ID.String(),
 			Period:       req.Period,
 			CustomPeriod: req.CustomPeriodDays,
-			StartDate:    helpers.DateFormat(req.StartDate),
-			Departments:  deptsResp,
-			Patterns:     patternsResp,
-			CreatedAt:    helpers.DateFormat(now),
-			UpdatedAt:    helpers.DateFormat(now),
+			StartDate:    dateText(stored.StartDate),
+			Departments:  departments,
+			Patterns:     patterns,
+			CreatedAt:    dateText(now),
+			UpdatedAt:    dateText(now),
 		}
 
 		return nil
@@ -402,16 +413,15 @@ func (s *ShiftService) UpdateRollingShiftRule(userID, ruleID, companyProfileID u
 			return err
 		}
 
+		departmentID, err := validateRollingRule(tx, companyProfileID, req)
+		if err != nil {
+			return err
+		}
+		rule.DepartmentID = departmentID
+		rule.Patterns = nil
 		rule.Period = models.RollingPeriod(req.Period)
 		rule.CustomPeriodDays = req.CustomPeriodDays
 		rule.StartDate = req.StartDate
-
-		if len(req.DepartmentIDs) > 0 {
-			deptUUID, err := uuid.Parse(req.DepartmentIDs[0])
-			if err == nil {
-				rule.DepartmentID = &deptUUID
-			}
-		}
 
 		if err := tx.Save(&rule).Error; err != nil {
 			return err
@@ -457,39 +467,20 @@ func (s *ShiftService) UpdateRollingShiftRule(userID, ruleID, companyProfileID u
 		return nil, err
 	}
 
-	// Build response
-	var patternsResp []dto.RollingShiftPatternInfo
-	for _, p := range req.Patterns {
-		patternsResp = append(patternsResp, dto.RollingShiftPatternInfo{
-			ID:        uuid.New().String(),
-			Order:     p.Order,
-			ShiftID:   helpers.StringOrEmpty(p.ShiftID),
-			ShiftName: p.ShiftName,
-			CreatedAt: helpers.DateFormat(now),
-			UpdatedAt: helpers.DateFormat(now),
-		})
+	stored, patterns, departments, err := storedRuleInfo(s.DB, rule.ID)
+	if err != nil {
+		return nil, err
 	}
-
-	var deptsResp []dto.DepartmentInfo
-	if rule.Department != nil {
-		deptsResp = append(deptsResp, dto.DepartmentInfo{
-			ID:   rule.Department.ID.String(),
-			Name: rule.Department.Name,
-		})
-	}
-
-	ruleInfo := dto.RollingShiftRuleInfo{
-		ID:           rule.ID.String(),
+	return &dto.RollingShiftRuleInfo{
+		ID:           stored.ID.String(),
 		Period:       req.Period,
 		CustomPeriod: req.CustomPeriodDays,
-		StartDate:    helpers.DateFormat(req.StartDate),
-		Departments:  deptsResp,
-		Patterns:     patternsResp,
-		CreatedAt:    helpers.DateFormat(now),
-		UpdatedAt:    helpers.DateFormat(now),
-	}
-
-	return &ruleInfo, nil
+		StartDate:    dateText(stored.StartDate),
+		Departments:  departments,
+		Patterns:     patterns,
+		CreatedAt:    dateText(now),
+		UpdatedAt:    dateText(now),
+	}, nil
 }
 
 func (s *ShiftService) DeleteRollingShiftRule(userID, ruleID, companyProfileID uuid.UUID, ipAddress string) error {

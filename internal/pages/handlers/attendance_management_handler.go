@@ -40,18 +40,17 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataAttendanceHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ctx := c.Request.Context()
-	resp, err := h.AttendanceManagementService.DataAttendance(ctx, companyID)
+	resp, err := h.AttendanceManagementService.DataAttendance(c.Request.Context(), companyID)
 	if err != nil {
 		log.Printf("[ERROR] DataAttendanceHandler - failed to fetch attendance records: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch attendance records",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -89,7 +88,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] SearchAttendanceHandler - invalid company profile ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company profile ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -116,7 +115,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] SearchAttendanceHandler - failed to search attendance: %v", err)
 // 		c.JSON(http.StatusInternalServerError, dto.Error{
 // 			Message: "failed to search attendance records",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -157,7 +156,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] FilterAttendanceByMonthHandler - invalid company profile ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company profile ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -196,7 +195,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] FilterAttendanceByMonthHandler - failed to filter attendance: %v", err)
 // 		c.JSON(http.StatusInternalServerError, dto.Error{
 // 			Message: "failed to filter attendance by month",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -234,7 +233,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] DownloadAttendancesHandler - invalid company ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -243,7 +242,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] DownloadAttendancesHandler - invalid query parameters: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid request query parameters",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -261,7 +260,7 @@ func (h *AttendanceManagementHandler) DataAttendanceHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] DownloadAttendancesHandler - failed to generate download: %v", err)
 // 		c.JSON(http.StatusInternalServerError, dto.Error{
 // 			Message: "failed to generate attendance file",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}

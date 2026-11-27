@@ -22,10 +22,17 @@ var (
 	ErrPasswordsMismatch = errors.New("passwords do not match")
 )
 
+// The API still calls this value "userId", but it is a random reset session ID so
+// that the real user ID is never given to an unauthenticated caller.
+const (
+	resetSessionPrefix = "reset-session:"
+	resetSessionTTL    = time.Hour
+)
+
 type ForgotPasswordServiceInterface interface {
 	RequestForgotPassword(ctx context.Context, req dto.ForgotPasswordRequest, ipAddress string) (*dto.ForgotPasswordResponse, error)
-	VerifyOTPPassword(ctx context.Context, req dto.VerifyOTPRequest, userID uuid.UUID, ipAddress string) (*dto.VerifyOTPPasswordResponse, error)
-	ResendOTPPassword(ctx context.Context, userID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error)
+	VerifyOTPPassword(ctx context.Context, req dto.VerifyOTPRequest, sessionID uuid.UUID, ipAddress string) (*dto.VerifyOTPPasswordResponse, error)
+	ResendOTPPassword(ctx context.Context, sessionID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error)
 	ResetPassword(ctx context.Context, token string, req dto.ResetPasswordRequest, ipAddress string) (*dto.ResetPasswordResponse, error)
 }
 
@@ -43,11 +50,23 @@ func (s *ForgotPasswordService) RequestForgotPassword(ctx context.Context, req d
 
 	var user models.User
 	if err := s.DB.WithContext(ctx).Where("LOWER(email) = ?", email).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Answer like for a known address, including the send limit.
+			if err := utils.ConsumeOTPSend(ctx, s.RedisClient, email); err != nil {
+				return nil, err
+			}
+			return &dto.ForgotPasswordResponse{UserID: uuid.New(), Message: "OTP has been sent to your email"}, nil
+		}
 		return nil, fmt.Errorf("find user: %w", err)
 	}
 
 	if _, err := utils.SendResetPasswordOTP(ctx, s.RedisClient, user.Email); err != nil {
 		return nil, fmt.Errorf("send reset OTP: %w", err)
+	}
+
+	sessionID := uuid.New()
+	if err := s.RedisClient.Set(ctx, resetSessionPrefix+sessionID.String(), user.ID.String(), resetSessionTTL).Err(); err != nil {
+		return nil, fmt.Errorf("store reset session: %w", err)
 	}
 
 	companyID := userCompanyID(user)
@@ -56,18 +75,40 @@ func (s *ForgotPasswordService) RequestForgotPassword(ctx context.Context, req d
 	}
 
 	return &dto.ForgotPasswordResponse{
-		UserID:  user.ID,
+		UserID:  sessionID,
 		Message: "OTP has been sent to your email",
 	}, nil
 }
 
-func (s *ForgotPasswordService) VerifyOTPPassword(ctx context.Context, req dto.VerifyOTPRequest, userID uuid.UUID, ipAddress string) (*dto.VerifyOTPPasswordResponse, error) {
+func (s *ForgotPasswordService) userForResetSession(ctx context.Context, sessionID uuid.UUID) (*models.User, error) {
+	if s.RedisClient == nil {
+		return nil, errors.New("redis client is not initialized")
+	}
+	userID, err := s.RedisClient.Get(ctx, resetSessionPrefix+sessionID.String()).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil, fmt.Errorf("%w: reset session not found", ErrInvalidOTP)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read reset session: %w", err)
+	}
+
 	var user models.User
 	if err := s.DB.WithContext(ctx).First(&user, "id = ?", userID).Error; err != nil {
 		return nil, fmt.Errorf("find user: %w", err)
 	}
+	return &user, nil
+}
+
+func (s *ForgotPasswordService) VerifyOTPPassword(ctx context.Context, req dto.VerifyOTPRequest, sessionID uuid.UUID, ipAddress string) (*dto.VerifyOTPPasswordResponse, error) {
+	user, err := s.userForResetSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 
 	if err := utils.VerifyResetPasswordOTP(ctx, s.RedisClient, user.Email, req.OTP); err != nil {
+		if errors.Is(err, utils.ErrOTPRateLimited) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: %v", ErrInvalidOTP, err)
 	}
 
@@ -76,7 +117,11 @@ func (s *ForgotPasswordService) VerifyOTPPassword(ctx context.Context, req dto.V
 		return nil, fmt.Errorf("generate reset token: %w", err)
 	}
 
-	if err := utils.LogAction(s.DB.WithContext(ctx), user.ID, userCompanyID(user), "verified reset password OTP", ipAddress); err != nil {
+	if err := s.RedisClient.Del(ctx, resetSessionPrefix+sessionID.String()).Err(); err != nil {
+		return nil, fmt.Errorf("close reset session: %w", err)
+	}
+
+	if err := utils.LogAction(s.DB.WithContext(ctx), user.ID, userCompanyID(*user), "verified reset password OTP", ipAddress); err != nil {
 		return nil, fmt.Errorf("log OTP verification: %w", err)
 	}
 
@@ -86,16 +131,19 @@ func (s *ForgotPasswordService) VerifyOTPPassword(ctx context.Context, req dto.V
 	}, nil
 }
 
-func (s *ForgotPasswordService) ResendOTPPassword(ctx context.Context, userID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error) {
-	var user models.User
-	if err := s.DB.WithContext(ctx).First(&user, "id = ?", userID).Error; err != nil {
-		return nil, fmt.Errorf("find user: %w", err)
+func (s *ForgotPasswordService) ResendOTPPassword(ctx context.Context, sessionID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error) {
+	user, err := s.userForResetSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
 	}
 
 	if _, err := utils.SendResetPasswordOTP(ctx, s.RedisClient, user.Email); err != nil {
 		return nil, fmt.Errorf("resend reset OTP: %w", err)
 	}
-	if err := utils.LogAction(s.DB.WithContext(ctx), user.ID, userCompanyID(user), "forgot password OTP resent", ipAddress); err != nil {
+	if err := s.RedisClient.Expire(ctx, resetSessionPrefix+sessionID.String(), resetSessionTTL).Err(); err != nil {
+		return nil, fmt.Errorf("extend reset session: %w", err)
+	}
+	if err := utils.LogAction(s.DB.WithContext(ctx), user.ID, userCompanyID(*user), "forgot password OTP resent", ipAddress); err != nil {
 		return nil, fmt.Errorf("log OTP resend: %w", err)
 	}
 
@@ -161,6 +209,11 @@ func (s *ForgotPasswordService) ResetPassword(ctx context.Context, token string,
 		return nil
 	})
 	if err != nil {
+		return nil, err
+	}
+
+	// Anyone holding an older session must sign in with the new password.
+	if err := utils.RevokeUserSessions(ctx, s.RedisClient, claims.UserID); err != nil {
 		return nil, err
 	}
 

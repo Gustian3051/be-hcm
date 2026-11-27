@@ -50,7 +50,7 @@ func (h *DepartmentHandler) CreateDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateDepartmentHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -60,7 +60,7 @@ func (h *DepartmentHandler) CreateDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateDepartmentHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -70,7 +70,7 @@ func (h *DepartmentHandler) CreateDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateDepartmentHandler - failed to parse request: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -80,7 +80,7 @@ func (h *DepartmentHandler) CreateDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateDepartmentHandler failed to create department: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to create department",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -117,35 +117,35 @@ func (h *DepartmentHandler) UpdateDepartmentHandler(c *gin.Context) {
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
 		log.Printf("[ERROR] UpdateDepartmentHandler - invalid user ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: publicDetail(err)})
 		return
 	}
 
 	companyProfileID, err := uuid.Parse(companyIDStr)
 	if err != nil {
 		log.Printf("[ERROR] UpdateDepartmentHandler - invalid company ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company ID", Detail: publicDetail(err)})
 		return
 	}
 
 	departmentID, err := uuid.Parse(param)
 	if err != nil {
 		log.Printf("[ERROR] UpdateDepartmentHandler - invalid department ID: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid parameter department ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid parameter department ID", Detail: publicDetail(err)})
 		return
 	}
 
 	var req dto.DepartmentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		log.Printf("[ERROR] UpdateDepartmentHandler - failed to parse request: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid request payload", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid request payload", Detail: publicDetail(err)})
 		return
 	}
 
 	resp, err := h.DepartmentService.UpdateDepartment(userID, companyProfileID, departmentID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateDepartmentHandler - failed to update department: %v", err)
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "failed to update department", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "failed to update department", Detail: publicDetail(err)})
 		return
 	}
 
@@ -182,7 +182,7 @@ func (h *DepartmentHandler) DeleteDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteDepartmentHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -192,7 +192,7 @@ func (h *DepartmentHandler) DeleteDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteDepartmentHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -202,7 +202,7 @@ func (h *DepartmentHandler) DeleteDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteDepartmentHandler - invalid parameter department ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid department ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -211,7 +211,7 @@ func (h *DepartmentHandler) DeleteDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteDepartmentHandler - failed to delete department: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to delete department",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -244,7 +244,7 @@ func (h *DepartmentHandler) DataDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataDepartmentHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -254,7 +254,7 @@ func (h *DepartmentHandler) DataDepartmentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataDepartmentHandler - failed to fetch departments: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch departments",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

@@ -1,7 +1,7 @@
 package handlers
 
 import (
-	"fmt"
+	"encoding/json"
 	"humadify/internal/dto"
 	"humadify/internal/middleware"
 	"humadify/internal/pages/services"
@@ -22,12 +22,6 @@ func NewEmployeeProfileHandler(EmployeeProfileService services.EmployeeProfileSe
 	return &EmployeeProfileHandler{
 		EmployeeProfileService: EmployeeProfileService,
 	}
-}
-
-func parseFloat64(s string) (float64, error) {
-	var f float64
-	_, err := fmt.Sscanf(s, "%f", &f)
-	return f, err
 }
 
 // UpdateEmployeeProfileHandler godoc
@@ -69,9 +63,6 @@ func parseFloat64(s string) (float64, error) {
 // @Param bankName formData string false "Bank Name"
 // @Param bankAccountName formData string false "Bank Account Name"
 // @Param taxStatus formData string false "Tax Status"
-// @Param basicSalary formData number false "Basic Salary"
-// @Param allowances formData number false "Allowances"
-// @Param totalIncome formData number false "Total Income"
 // @Param picture formData file false "Profile Picture"
 // @Success 200 {object} dto.EmployeeDetailResponse "Employee profile updated successfully"
 // @Failure 400 {object} dto.Error "Invalid request or parse form data failed"
@@ -92,7 +83,7 @@ func (h *EmployeeProfileHandler) UpdateEmployeeProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateEmployeeProfileHandler - invalid user id: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -101,7 +92,7 @@ func (h *EmployeeProfileHandler) UpdateEmployeeProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateEmployeeProfileHandler - invalid company id: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -110,7 +101,7 @@ func (h *EmployeeProfileHandler) UpdateEmployeeProfileHandler(c *gin.Context) {
 
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to parse form data",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -125,20 +116,14 @@ func (h *EmployeeProfileHandler) UpdateEmployeeProfileHandler(c *gin.Context) {
 		return nil
 	}
 
-	getFloat := func(key string) *float64 {
-		if val, ok := form.Value[key]; ok && len(val) > 0 && val[0] != "" {
-			f, parseErr := parseFloat64(val[0])
-			if parseErr == nil {
-				return &f
-			}
-		}
-		return nil
-	}
+	var invalid []string
 
 	getDate := func(key string) *time.Time {
 		if val, ok := form.Value[key]; ok && len(val) > 0 && val[0] != "" {
 			t, parseErr := time.Parse("2006-01-02", val[0])
-			if parseErr == nil {
+			if parseErr != nil {
+				invalid = append(invalid, key)
+			} else {
 				return &t
 			}
 		}
@@ -181,9 +166,17 @@ func (h *EmployeeProfileHandler) UpdateEmployeeProfileHandler(c *gin.Context) {
 	req.BankName = getStr("bankName")
 	req.BankAccountName = getStr("bankAccountName")
 	req.TaxStatus = getStr("taxStatus")
-	req.BasicSalary = getFloat("basicSalary")
-	req.Allowances = getFloat("allowances")
-	req.TotalIncome = getFloat("totalIncome")
+
+	if req.CertificationJSON != nil && json.Unmarshal([]byte(*req.CertificationJSON), &[]dto.Certification{}) != nil {
+		invalid = append(invalid, "certificationJSON")
+	}
+	if req.ChildrenJSON != nil && json.Unmarshal([]byte(*req.ChildrenJSON), &[]dto.Children{}) != nil {
+		invalid = append(invalid, "childrenJSON")
+	}
+	if len(invalid) > 0 {
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid value for: " + strings.Join(invalid, ", ")})
+		return
+	}
 
 	_, fileHeader, _ := c.Request.FormFile("picture")
 	if fileHeader != nil {
@@ -193,9 +186,12 @@ func (h *EmployeeProfileHandler) UpdateEmployeeProfileHandler(c *gin.Context) {
 	resp, err := h.EmployeeProfileService.UpdateEmployeeProfile(userID, companyID, &req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateEmployeeProfileHandler - failed to update profile: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update profile",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -225,7 +221,7 @@ func (h *EmployeeProfileHandler) DataEmployeeProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataEmployeeProfileHandler - invalid user id: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -236,7 +232,7 @@ func (h *EmployeeProfileHandler) DataEmployeeProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataEmployeeProfileHandler - invalid employee id: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -247,7 +243,7 @@ func (h *EmployeeProfileHandler) DataEmployeeProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataEmployeeProfileHandler - invalid company profile id: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -258,7 +254,7 @@ func (h *EmployeeProfileHandler) DataEmployeeProfileHandler(c *gin.Context) {
 			log.Printf("[ERROR] GetEmployeeProfileHandler - %v", err)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "employee profile not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 			return
 		}
@@ -266,7 +262,7 @@ func (h *EmployeeProfileHandler) DataEmployeeProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataEmployeeProfileHandler - %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to get employee profile",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

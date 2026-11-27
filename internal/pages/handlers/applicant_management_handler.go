@@ -44,7 +44,7 @@ func (h *ApplicantManagementHandler) UpdateApplicantStatusHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateApplicantStatus - invalid parameter applicant ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid applicant ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -54,7 +54,7 @@ func (h *ApplicantManagementHandler) UpdateApplicantStatusHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateApplicantStatus - invalid request body: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request body",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -64,7 +64,7 @@ func (h *ApplicantManagementHandler) UpdateApplicantStatusHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateApplicantStatus - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -74,7 +74,7 @@ func (h *ApplicantManagementHandler) UpdateApplicantStatusHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateApplicantStatus - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -87,9 +87,12 @@ func (h *ApplicantManagementHandler) UpdateApplicantStatusHandler(c *gin.Context
 	resp, err := h.ApplicantManagementService.UpdateApplicantStatus(ctx, applicantID, companyProfileID, userID, &req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateApplicantStatus - failed to update applicant status: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update applicant status",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -112,24 +115,26 @@ func (h *ApplicantManagementHandler) UpdateApplicantStatusHandler(c *gin.Context
 // @Failure 500 {object} dto.Error "Failed to fetch applicants"
 // @Router /api/applicant-management/data [get]
 func (h *ApplicantManagementHandler) DataApplicantHandler(c *gin.Context) {
-	ctx := c.Request.Context()
 	companyIDStr := middleware.GetCompanyProfileID(c)
 	companyID, err := uuid.Parse(companyIDStr)
 	if err != nil {
 		log.Printf("[ERROR] DataApplicantHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	resp, err := h.ApplicantManagementService.DataApplicant(ctx, companyID)
+	resp, err := h.ApplicantManagementService.DataApplicant(c.Request.Context(), companyID)
 	if err != nil {
 		log.Printf("[ERROR] DataApplicantHandler - failed to fetch applicants: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch applicants",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -161,7 +166,7 @@ func (h *ApplicantManagementHandler) DetailApplicantHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailApplicantHandler - invalid applicant ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid applicant ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -172,7 +177,7 @@ func (h *ApplicantManagementHandler) DetailApplicantHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailApplicantHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -180,9 +185,12 @@ func (h *ApplicantManagementHandler) DetailApplicantHandler(c *gin.Context) {
 	resp, err := h.ApplicantManagementService.DetailApplicant(ctx, companyID, applicantID)
 	if err != nil {
 		log.Printf("[ERROR] DetailApplicantHandler - failed to fetch applicant: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusNotFound, dto.Error{
 			Message: "applicant not found or not part of this company",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

@@ -78,6 +78,10 @@ func (s *AssignShiftService) AssignShiftToEmployees(ctx context.Context, userID,
 		}
 
 		for _, emp := range employees {
+			if err := replaceActiveShift(tx, emp.ID, companyProfileID, &shift.ID, now); err != nil {
+				return fmt.Errorf("failed to replace shift for %s: %w", emp.FullName, err)
+			}
+
 			newAssign := models.ShiftAssignment{
 				ID:               uuid.New(),
 				EmployeeID:       emp.ID,
@@ -203,14 +207,8 @@ func (s *AssignShiftService) SwitchShiftForEmployees(ctx context.Context, userID
 				return err
 			}
 
-			if err := tx.Model(&models.ShiftAssignment{}).
-				Where(`id = ?`, activeOldAssign.ID).
-				Updates(map[string]any{
-					"is_active":  false,
-					"updated_at": now,
-				}).Error; err != nil {
-
-				return fmt.Errorf("failed to deactivate old shift for %s: %w", emp.FullName, err)
+			if err := replaceActiveShift(tx, emp.ID, companyProfileID, &toShiftID, now); err != nil {
+				return fmt.Errorf("failed to replace shift for %s: %w", emp.FullName, err)
 			}
 
 			newAssign := models.ShiftAssignment{
@@ -225,13 +223,6 @@ func (s *AssignShiftService) SwitchShiftForEmployees(ctx context.Context, userID
 
 			if err := tx.Create(&newAssign).Error; err != nil {
 				return fmt.Errorf("failed to assign new shift for %s: %w", emp.FullName, err)
-			}
-
-			if err := tx.Model(&models.Employee{}).
-				Where("id = ?", emp.ID).
-				Update("shift_id", toShiftID).Error; err != nil {
-
-				return fmt.Errorf("failed to update employee shift for %s: %w", emp.FullName, err)
 			}
 
 			pictureURL := ""
@@ -286,6 +277,11 @@ func (s *AssignShiftService) RemoveEmployeeFromShift(ctx context.Context, userID
 		Data: []dto.AssignShiftInfo{},
 	}
 
+	shiftID, err := uuid.Parse(req.ShiftID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid shift ID: %w", err)
+	}
+
 	txErr := s.DB.Transaction(func(tx *gorm.DB) error {
 
 		empIDs := make([]uuid.UUID, 0, len(req.EmployeeIDs))
@@ -313,8 +309,8 @@ func (s *AssignShiftService) RemoveEmployeeFromShift(ctx context.Context, userID
 			var active models.ShiftAssignment
 			err := tx.
 				Preload("Shift").
-				Where("employee_id = ? AND company_profile_id = ? AND is_active = TRUE",
-					emp.ID, companyProfileID).
+				Where("employee_id = ? AND company_profile_id = ? AND shift_id = ? AND is_active = TRUE",
+					emp.ID, companyProfileID, shiftID).
 				First(&active).Error
 
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -344,7 +340,7 @@ func (s *AssignShiftService) RemoveEmployeeFromShift(ctx context.Context, userID
 			}
 
 			if err := tx.Model(&models.Employee{}).
-				Where("id = ?", emp.ID).
+				Where("id = ? AND shift_id = ?", emp.ID, shiftID).
 				Update("shift_id", nil).Error; err != nil {
 
 				return fmt.Errorf("failed to clear shift for %s: %w", emp.FullName, err)
@@ -410,6 +406,7 @@ func (s *AssignShiftService) GetAllShiftAssignments(ctx context.Context, company
 		Preload("Shift").
 		Where("company_profile_id = ?", companyProfileID).
 		Order("created_at DESC").
+		Scopes(utils.Paginate(ctx)).
 		Find(&assignments).Error
 
 	if err != nil {
@@ -449,4 +446,15 @@ func (s *AssignShiftService) GetAllShiftAssignments(ctx context.Context, company
 
 	result.Count = int(total)
 	return &result, nil
+}
+
+// replaceActiveShift ends the current assignments and records the new shift on
+// the employee, so that only one shift is ever active.
+func replaceActiveShift(tx *gorm.DB, employeeID, companyID uuid.UUID, shiftID *uuid.UUID, now time.Time) error {
+	if err := tx.Model(&models.ShiftAssignment{}).
+		Where("employee_id = ? AND company_profile_id = ? AND is_active = ?", employeeID, companyID, true).
+		Updates(map[string]any{"is_active": false, "updated_at": now}).Error; err != nil {
+		return err
+	}
+	return tx.Model(&models.Employee{}).Where("id = ?", employeeID).Update("shift_id", shiftID).Error
 }

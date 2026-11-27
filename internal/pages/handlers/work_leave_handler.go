@@ -47,7 +47,7 @@ func (h *WorkLeaveHandler) CreateWorkLeaveHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkLeaveHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -58,7 +58,7 @@ func (h *WorkLeaveHandler) CreateWorkLeaveHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkLeaveHandler - invalid employee ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -75,7 +75,7 @@ func (h *WorkLeaveHandler) CreateWorkLeaveHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkLeaveHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -86,17 +86,20 @@ func (h *WorkLeaveHandler) CreateWorkLeaveHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkLeaveHandler - invalid request body: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request body",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	resp, err := h.WorkLeaveService.CreateWorkLeave(ctx, userID, employeeID, companyID, req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Println("[ERROR] CreateWorkLeaveHandler - failed to create work leave:", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to create work leave",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -125,7 +128,7 @@ func (h *WorkLeaveHandler) HistoryWorkLeaveEmployeeHandler(c *gin.Context) {
 		log.Println("[ERROR] HistoryWorkLeaveEmployeeHandler - invalid parameter company ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -136,7 +139,7 @@ func (h *WorkLeaveHandler) HistoryWorkLeaveEmployeeHandler(c *gin.Context) {
 		log.Println("[ERROR] HistoryWorkLeaveEmployeeHandler - invalid parameter employee ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -153,7 +156,7 @@ func (h *WorkLeaveHandler) HistoryWorkLeaveEmployeeHandler(c *gin.Context) {
 		log.Println("[ERROR] HistoryWorkLeaveEmployeeHandler - invalid user ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -163,7 +166,7 @@ func (h *WorkLeaveHandler) HistoryWorkLeaveEmployeeHandler(c *gin.Context) {
 		log.Println("[ERROR] HistoryWorkLeaveEmployeeHandler - failed to fetch work leave history:", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch work leave history",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -192,7 +195,7 @@ func (h *WorkLeaveHandler) DataLeaveTicketEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataLeaveTicketEmployeeHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -203,7 +206,7 @@ func (h *WorkLeaveHandler) DataLeaveTicketEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataLeaveTicketEmployeeHandler - invalid employee ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -219,9 +222,12 @@ func (h *WorkLeaveHandler) DataLeaveTicketEmployeeHandler(c *gin.Context) {
 	resp, err := h.WorkLeaveService.GetLeaveBalanceByEmployeeID(ctx, companyProfileID, employeeID, year)
 	if err != nil {
 		log.Printf("[ERROR] DataLeaveTicketEmployeeHandler - failed to fetch leave balance: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch leave balance",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

@@ -60,16 +60,6 @@ func GetOTP(ctx context.Context, client *redis.Client, userID string) (*OTPData,
 	return &OTPData{Code: data["code"], Attempts: attempts}, nil
 }
 
-func IncrementOTPAttempts(ctx context.Context, client *redis.Client, userID string) error {
-	if client == nil {
-		return errors.New("redis client is not initialized")
-	}
-	if err := client.HIncrBy(ctx, "otp:"+userID, "attempts", 1).Err(); err != nil {
-		return fmt.Errorf("increment OTP attempts: %w", err)
-	}
-	return nil
-}
-
 func DeleteOTP(ctx context.Context, client *redis.Client, userID string) error {
 	if client == nil {
 		return errors.New("redis client is not initialized")

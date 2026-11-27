@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func InitCasbin(db *gorm.DB) (*casbin.Enforcer, error) {
+func InitCasbin(db *gorm.DB) (*casbin.SyncedEnforcer, error) {
 	if db == nil {
 		return nil, fmt.Errorf("database is nil")
 	}
@@ -18,7 +18,7 @@ func InitCasbin(db *gorm.DB) (*casbin.Enforcer, error) {
 		return nil, fmt.Errorf("initialize casbin adapter: %w", err)
 	}
 
-	enforcer, err := casbin.NewEnforcer("config/casbinModel.conf", adapter)
+	enforcer, err := casbin.NewSyncedEnforcer("config/casbin_model.conf", adapter)
 	if err != nil {
 		return nil, fmt.Errorf("initialize casbin enforcer: %w", err)
 	}

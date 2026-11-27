@@ -106,12 +106,6 @@ func (s *EmployeeProfileService) UpdateEmployeeProfile(userID, companyProfileID 
 				*dst = &value
 			}
 		}
-		updateFloat := func(dst **float64, src *float64) {
-			if src != nil {
-				value := *src
-				*dst = &value
-			}
-		}
 		updateTime := func(dst **time.Time, src *time.Time) {
 			if src != nil {
 				*dst = src
@@ -171,9 +165,6 @@ func (s *EmployeeProfileService) UpdateEmployeeProfile(userID, companyProfileID 
 		updateString(&employee.BankName, req.BankName)
 		updateString(&employee.BankAccountName, req.BankAccountName)
 		updateString(&employee.TaxStatus, req.TaxStatus)
-		updateFloat(&employee.BasicSalary, req.BasicSalary)
-		updateFloat(&employee.Allowances, req.Allowances)
-		updateFloat(&employee.TotalIncome, req.TotalIncome)
 
 		if err := tx.Save(&employee).Error; err != nil {
 			return fmt.Errorf("failed to update employee: %w", err)
@@ -188,6 +179,10 @@ func (s *EmployeeProfileService) UpdateEmployeeProfile(userID, companyProfileID 
 
 	if err != nil {
 		return nil, err
+	}
+
+	if employee.User == nil {
+		employee.User = &models.User{}
 	}
 
 	// Ambil shift aktif
@@ -343,6 +338,10 @@ func (s *EmployeeProfileService) DataEmployeeProfile(ctx context.Context, userID
 			return nil, fmt.Errorf("employee not found")
 		}
 		return nil, fmt.Errorf("failed to get employee detail: %w", err)
+	}
+
+	if emp.User == nil {
+		emp.User = &models.User{}
 	}
 
 	// Ambil shift aktif

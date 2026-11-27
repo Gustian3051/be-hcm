@@ -50,6 +50,20 @@ func JwtAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		revoked, err := utils.IsSessionRevoked(c.Request.Context(), database.RedisClient, claims.UserID, claims.IssuedAt.Time)
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, dto.Error{
+				Message: "authentication service unavailable",
+			})
+			return
+		}
+		if revoked {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, dto.Error{
+				Message: "token has been revoked",
+			})
+			return
+		}
+
 		c.Set(CtxUserIDKey, claims.UserID)
 		c.Set(CtxEmployeeIDKey, claims.EmployeeID)
 		c.Set(CtxCompanyProfileIDKey, claims.CompanyProfileID)

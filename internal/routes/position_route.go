@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func PositionRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func PositionRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 
 	positionService := services.NewPositionService(db)
 	positionHandler := handlers.NewPositionHandler(positionService)

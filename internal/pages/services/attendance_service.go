@@ -7,6 +7,7 @@ import (
 	"humadify/helpers"
 	"humadify/internal/dto"
 	"humadify/internal/models"
+	"humadify/internal/utils"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +23,8 @@ type AttendanceServiceInterface interface {
 }
 
 type AttendanceService struct {
+	// Now is the clock; nil means time.Now.
+	Now          func() time.Time
 	DB           *gorm.DB
 	ShiftService *ShiftService
 }
@@ -34,134 +37,131 @@ func NewAttendanceService(db *gorm.DB, shiftService *ShiftService) AttendanceSer
 }
 
 func (s *AttendanceService) GetEmployeeActiveShift(userID, employeeID, companyProfileID uuid.UUID) (*dto.GetEmployeeShiftResponse, error) {
-	loc, _ := time.LoadLocation("Asia/Jakarta")
-	now := time.Now().In(loc)
-	today := now.Truncate(24 * time.Hour)
-
-	dayMap := map[time.Weekday]string{
-		time.Sunday:    "Minggu",
-		time.Monday:    "Senin",
-		time.Tuesday:   "Selasa",
-		time.Wednesday: "Rabu",
-		time.Thursday:  "Kamis",
-		time.Friday:    "Jumat",
-		time.Saturday:  "Sabtu",
-	}
-	todayWorkDayName, exists := dayMap[now.Weekday()]
-	if !exists {
-		return nil, errors.New("error: hari tidak valid")
-	}
-
-	var empShift models.ShiftAssignment
-
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-
-		return tx.
-			Preload("Shift", func(db *gorm.DB) *gorm.DB {
-				return db.Where("? BETWEEN date_start AND date_end", today)
-			}).
-			Preload("Shift.WorkDays", "name = ?", todayWorkDayName).
-			Where("employee_id = ?", employeeID).
-			Where("company_profile_id = ?", companyProfileID).
-			Where("is_active = ?", true).
-			First(&empShift).Error
-	})
-
+	now, location, err := s.now()
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
 		return nil, err
 	}
 
-	if empShift.Shift == nil || len(empShift.Shift.WorkDays) == 0 {
+	var assignments []models.ShiftAssignment
+	if err := s.DB.Preload("Shift.WorkDays").
+		Where("employee_id = ? AND company_profile_id = ? AND is_active = ?", employeeID, companyProfileID, true).
+		Find(&assignments).Error; err != nil {
+		return nil, err
+	}
+
+	// Prefer the shift that accepts check-in now, then one scheduled today.
+	var (
+		chosen   *models.ShiftAssignment
+		workDate time.Time
+	)
+	for index := range assignments {
+		shift := assignments[index].Shift
+		if shift == nil {
+			continue
+		}
+		if date, ok := openWorkDate(shift, now, location); ok {
+			chosen, workDate = &assignments[index], date
+			break
+		}
+		if chosen == nil && shiftRunsOn(shift, dateOnly(now)) {
+			chosen, workDate = &assignments[index], dateOnly(now)
+		}
+	}
+	if chosen == nil {
 		return nil, nil
 	}
 
-	workDaysSimple := make([]dto.WorkDaySimple, len(empShift.Shift.WorkDays))
-	for i, wd := range empShift.Shift.WorkDays {
-		workDaysSimple[i] = dto.WorkDaySimple{
-			ID:   wd.ID.String(),
-			Name: wd.Name,
+	shift := chosen.Shift
+	var workDays []dto.WorkDaySimple
+	for _, workDay := range shift.WorkDays {
+		if workDay.Name == workDayNames[workDate.Weekday()] {
+			workDays = append(workDays, dto.WorkDaySimple{ID: workDay.ID.String(), Name: workDay.Name})
 		}
 	}
 
-	response := &dto.GetEmployeeShiftResponse{
-		ShiftAssignmentID: empShift.ID.String(),
-		EmployeeID:        empShift.EmployeeID.String(),
+	return &dto.GetEmployeeShiftResponse{
+		ShiftAssignmentID: chosen.ID.String(),
+		EmployeeID:        chosen.EmployeeID.String(),
 		Shift: dto.ShiftInfo{
-			ID:             empShift.Shift.ID.String(),
-			ShiftName:      empShift.Shift.ShiftName,
-			WorkDays:       workDaysSimple,
-			DateStart:      helpers.DateFormat(empShift.Shift.DateStart),
-			DateEnd:        helpers.DateFormat(empShift.Shift.DateEnd),
-			ShiftStartTime: empShift.Shift.ShiftStartTime.Format("15:04"),
-			ShiftEndTime:   empShift.Shift.ShiftEndTime.Format("15:04"),
-			IsNightShift:   empShift.Shift.IsNightShift,
-			IsActive:       empShift.Shift.IsActive,
+			ID:             shift.ID.String(),
+			ShiftName:      shift.ShiftName,
+			WorkDays:       workDays,
+			DateStart:      helpers.DateFormat(shift.DateStart),
+			DateEnd:        helpers.DateFormat(shift.DateEnd),
+			ShiftStartTime: shift.ShiftStartTime.In(location).Format("15:04"),
+			ShiftEndTime:   shift.ShiftEndTime.In(location).Format("15:04"),
+			IsNightShift:   shift.IsNightShift,
+			IsActive:       shift.IsActive,
 		},
-	}
+	}, nil
+}
 
-	return response, nil
+// attendanceContext loads the employee and checks the location against the rule.
+func attendanceContext(tx *gorm.DB, employeeID, companyProfileID uuid.UUID, req dto.AttendanceRequest) (*models.Employee, *models.AttendanceRule, error) {
+	var employee models.Employee
+	if err := tx.First(&employee, "id = ? AND company_profile_id = ?", employeeID, companyProfileID).Error; err != nil {
+		return nil, nil, errors.New("employee tidak ditemukan")
+	}
+	var rule models.AttendanceRule
+	if err := tx.First(&rule, "company_profile_id = ?", companyProfileID).Error; err != nil {
+		return nil, nil, errors.New("attendance rule tidak ditemukan")
+	}
+	if err := requireInsideOffice(&rule, req.Latitude, req.Longitude); err != nil {
+		return nil, nil, err
+	}
+	return &employee, &rule, nil
 }
 
 func (s *AttendanceService) CheckInAttendance(userID, employeeID, companyProfileID uuid.UUID, req dto.AttendanceRequest) (*dto.AttendanceInfo, error) {
-	loc, _ := time.LoadLocation("Asia/Jakarta")
-	now := time.Now().In(loc)
-	todayDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	todayTime := now.Truncate(24 * time.Hour)
+	now, location, err := s.now()
+	if err != nil {
+		return nil, err
+	}
+	shiftID, err := uuid.Parse(req.ShiftID)
+	if err != nil {
+		return nil, errShiftNotOpen
+	}
 
 	var info dto.AttendanceInfo
-
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		var employee models.Employee
-		if err := tx.First(&employee, "id = ? AND company_profile_id = ?", employeeID, companyProfileID).Error; err != nil {
-			return errors.New("employee tidak ditemukan")
-		}
-
-		var empShift models.ShiftAssignment
-		if err := tx.
-			Joins("JOIN shifts ON shifts.id = shift_assignments.shift_id").
-			Preload("Shift").
-			Where(`
-				shift_assignments.employee_id = ?
-				AND shift_assignments.shift_id = ?
-				AND shift_assignments.is_active = TRUE
-				AND shifts.date_start <= ?
-				AND shifts.date_end >= ?
-			`, employeeID, req.ShiftID, todayTime, todayTime).
-			First(&empShift).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("shift tidak aktif hari ini untuk employee ini")
-			}
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		employee, rule, err := attendanceContext(tx, employeeID, companyProfileID, req)
+		if err != nil {
 			return err
 		}
 
-		shift := empShift.Shift
-
-		var rule models.AttendanceRule
-		if err := tx.First(&rule, "company_profile_id = ?", companyProfileID).Error; err != nil {
-			return errors.New("attendance rule tidak ditemukan")
+		var assignment models.ShiftAssignment
+		err = tx.Preload("Shift.WorkDays").
+			Where("employee_id = ? AND company_profile_id = ? AND shift_id = ? AND is_active = ?", employeeID, companyProfileID, shiftID, true).
+			First(&assignment).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errShiftNotOpen
+		}
+		if err != nil {
+			return err
+		}
+		shift := assignment.Shift
+		if shift == nil {
+			return errShiftNotOpen
+		}
+		workDate, ok := openWorkDate(shift, now, location)
+		if !ok {
+			return errShiftNotOpen
 		}
 
-		var existing models.Attendance
-		err := tx.Where(`
-			employee_id = ? AND shift_id = ? AND check_in_time::date = ?
-		`, employeeID, req.ShiftID, todayDate).First(&existing).Error
-
-		if err == nil {
-			return errors.New("anda sudah check-in hari ini")
+		var existing int64
+		if err := tx.Model(&models.Attendance{}).
+			Where("employee_id = ? AND shift_id = ? AND date = ?", employeeID, shiftID, workDate).
+			Count(&existing).Error; err != nil {
+			return err
+		}
+		if existing > 0 {
+			return errAlreadyCheckedIn
 		}
 
-		shiftStartTime := shift.ShiftStartTime.In(loc)
-		shiftStart := time.Date(now.Year(), now.Month(), now.Day(), shiftStartTime.Hour(), shiftStartTime.Minute(), 0, 0, loc)
-		allowedLate := shiftStart.Add(time.Minute * time.Duration(rule.MaxLateMinutes))
-
-		statusCheckIn := "Absen Masuk"
-		notes := "tepat waktu"
-		if now.After(allowedLate) {
-			diff := now.Sub(shiftStart)
-			notes = fmt.Sprintf("terlambat %d menit", int(diff.Minutes()))
+		start, _ := shiftWindow(shift, workDate, location)
+		note := "tepat waktu"
+		if now.After(start.Add(time.Duration(rule.MaxLateMinutes) * time.Minute)) {
+			note = fmt.Sprintf("terlambat %d menit", int(now.Sub(start).Minutes()))
 		}
 
 		attendance := models.Attendance{
@@ -170,181 +170,141 @@ func (s *AttendanceService) CheckInAttendance(userID, employeeID, companyProfile
 			ShiftID:          shift.ID,
 			CompanyProfileID: companyProfileID,
 			AttendanceRuleID: rule.ID,
-			Date:             now,
+			Date:             workDate,
 			CheckInTime:      &now,
-			StatusCheckIn:    statusCheckIn,
-			CheckInNote:      &notes,
-			StatusCheckOut:   "",
+			StatusCheckIn:    "Absen Masuk",
+			CheckInNote:      &note,
 			Latitude:         req.Latitude,
 			Longitude:        req.Longitude,
 		}
-
+		// The unique index on (employee, shift, date) stops a parallel request.
 		if err := tx.Create(&attendance).Error; err != nil {
 			return err
 		}
 
-		var idCard string
-		if employee.IDCardNumber != nil {
-			idCard = *employee.IDCardNumber
-		}
-
-		var checkInTimeStr *string
-		if attendance.CheckInTime != nil {
-			temp := attendance.CheckInTime.Format("15:04:05")
-			checkInTimeStr = &temp
-		}
-
-		info = dto.AttendanceInfo{
-			ID:             attendance.ID.String(),
-			EmployeeID:     employee.ID.String(),
-			ShiftID:        shift.ID.String(),
-			ShiftName:      shift.ShiftName,
-			StartTime:      shift.ShiftStartTime.Format("15:04"),
-			EndTime:        shift.ShiftEndTime.Format("15:04"),
-			IDCardNumber:   idCard,
-			EmployeeName:   employee.FullName,
-			Date:           helpers.DateFormat(attendance.Date),
-			CheckInTime:    checkInTimeStr,
-			StatusCheckIn:  attendance.StatusCheckIn,
-			CheckInNote:    attendance.CheckInNote,
-			StatusCheckOut: attendance.StatusCheckOut,
-			Latitude:       attendance.Latitude,
-			Longitude:      attendance.Longitude,
-		}
-
+		info = attendanceInfo(attendance, shift, employee, location)
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-
 	return &info, nil
 }
 
 func (s *AttendanceService) CheckOutAttendance(userID, employeeID, companyProfileID uuid.UUID, req dto.AttendanceRequest) (*dto.AttendanceInfo, error) {
-	loc, _ := time.LoadLocation("Asia/Jakarta")
-	now := time.Now().In(loc)
-	todayDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	todayTime := now.Truncate(24 * time.Hour)
-
-	var info dto.AttendanceInfo
-
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		var employee models.Employee
-		if err := tx.First(&employee, "id = ? AND company_profile_id = ?", employeeID, companyProfileID).Error; err != nil {
-			return errors.New("employee tidak ditemukan")
-		}
-
-		var empShift models.ShiftAssignment
-		if err := tx.
-			Joins("JOIN shifts ON shifts.id = shift_assignments.shift_id").
-			Preload("Shift").
-			Where(`
-				shift_assignments.employee_id = ?
-				AND shift_assignments.shift_id = ?
-				AND shift_assignments.is_active = TRUE
-				AND shifts.date_start <= ?
-				AND shifts.date_end >= ?
-			`, employeeID, req.ShiftID, todayTime, todayTime).
-			First(&empShift).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("shift tidak aktif hari ini untuk employee ini")
-			}
-			return err
-		}
-
-		shift := empShift.Shift
-
-		var attendance models.Attendance
-		if err := tx.Where(`
-			employee_id = ? AND shift_id = ? AND check_in_time::date = ?
-		`, employeeID, req.ShiftID, todayDate).First(&attendance).Error; err != nil {
-			return errors.New("belum melakukan check-in hari ini")
-		}
-
-		if attendance.CheckOutTime != nil {
-			return errors.New("anda sudah check-out hari ini")
-		}
-
-		var workDuration *time.Duration
-		if attendance.CheckInTime != nil {
-			duration := now.Sub(*attendance.CheckInTime)
-			workDuration = &duration
-		}
-
-		shiftEndTime := shift.ShiftEndTime.In(loc)
-		shiftEnd := time.Date(now.Year(), now.Month(), now.Day(), shiftEndTime.Hour(), shiftEndTime.Minute(), 0, 0, loc)
-
-		checkOutNote := "tepat waktu"
-		if now.Before(shiftEnd) {
-			diff := shiftEnd.Sub(now)
-			checkOutNote = fmt.Sprintf("pulang lebih awal %d menit", int(diff.Minutes()))
-		}
-
-		attendance.CheckOutTime = &now
-		attendance.StatusCheckOut = "Absen Keluar"
-		attendance.CheckOutNote = &checkOutNote
-		attendance.WorkDurationTime = workDuration
-
-		if err := tx.Save(&attendance).Error; err != nil {
-			return err
-		}
-
-		var idCard string
-		if employee.IDCardNumber != nil {
-			idCard = *employee.IDCardNumber
-		}
-
-		workDurationStr := ""
-		if workDuration != nil {
-			h := int(workDuration.Hours())
-			m := int(workDuration.Minutes()) % 60
-			s := int(workDuration.Seconds()) % 60
-			workDurationStr = fmt.Sprintf("%02d:%02d:%02d", h, m, s)
-		}
-
-		var checkInTimeStr *string
-		if attendance.CheckInTime != nil {
-			temp := attendance.CheckInTime.Format("15:04:05")
-			checkInTimeStr = &temp
-		}
-
-		var checkOutTimeStr *string
-		if attendance.CheckOutTime != nil {
-			temp := attendance.CheckOutTime.Format("15:04:05")
-			checkOutTimeStr = &temp
-		}
-
-		info = dto.AttendanceInfo{
-			ID:             attendance.ID.String(),
-			EmployeeID:     employee.ID.String(),
-			ShiftID:        shift.ID.String(),
-			ShiftName:      shift.ShiftName,
-			StartTime:      shift.ShiftStartTime.Format("15:04"),
-			EndTime:        shift.ShiftEndTime.Format("15:04"),
-			IDCardNumber:   idCard,
-			EmployeeName:   employee.FullName,
-			Date:           helpers.DateFormat(attendance.Date),
-			CheckInTime:    checkInTimeStr,
-			StatusCheckIn:  attendance.StatusCheckIn,
-			CheckInNote:    attendance.CheckInNote,
-			CheckOutTime:   checkOutTimeStr,
-			StatusCheckOut: attendance.StatusCheckOut,
-			CheckOutNote:   attendance.CheckOutNote,
-			WorkDuration:   &workDurationStr,
-			Latitude:       attendance.Latitude,
-			Longitude:      attendance.Longitude,
-		}
-
-		return nil
-	})
-
+	now, location, err := s.now()
 	if err != nil {
 		return nil, err
 	}
+	shiftID, err := uuid.Parse(req.ShiftID)
+	if err != nil {
+		return nil, errNotCheckedIn
+	}
 
+	var info dto.AttendanceInfo
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		employee, _, err := attendanceContext(tx, employeeID, companyProfileID, req)
+		if err != nil {
+			return err
+		}
+
+		// Based on the attendance record, so that a changed assignment or an
+		// overnight shift does not block check-out.
+		var attendance models.Attendance
+		err = tx.Preload("Shift").
+			Where("employee_id = ? AND company_profile_id = ? AND shift_id = ?", employeeID, companyProfileID, shiftID).
+			Order("date DESC").
+			First(&attendance).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errNotCheckedIn
+		}
+		if err != nil {
+			return err
+		}
+		shift := attendance.Shift
+		if shift == nil || attendance.CheckInTime == nil {
+			return errNotCheckedIn
+		}
+		if attendance.CheckOutTime != nil {
+			if dateOnly(attendance.Date).Before(dateOnly(now)) {
+				return errNotCheckedIn
+			}
+			return errAlreadyCheckedOut
+		}
+
+		_, end := shiftWindow(shift, dateOnly(attendance.Date), location)
+		if now.After(end.Add(checkOutGrace)) {
+			return errCheckOutClosed
+		}
+		note := "tepat waktu"
+		if now.Before(end) {
+			note = fmt.Sprintf("pulang lebih awal %d menit", int(end.Sub(now).Minutes()))
+		}
+		duration := now.Sub(*attendance.CheckInTime)
+
+		result := tx.Model(&models.Attendance{}).
+			Where("id = ? AND check_out_time IS NULL", attendance.ID).
+			Updates(map[string]any{
+				"check_out_time":     now,
+				"status_check_out":   "Absen Keluar",
+				"check_out_note":     note,
+				"work_duration_time": duration,
+				"updated_at":         now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errAlreadyCheckedOut
+		}
+		attendance.CheckOutTime = &now
+		attendance.StatusCheckOut = "Absen Keluar"
+		attendance.CheckOutNote = &note
+		attendance.WorkDurationTime = &duration
+
+		info = attendanceInfo(attendance, shift, employee, location)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &info, nil
+}
+
+func attendanceInfo(attendance models.Attendance, shift *models.Shift, employee *models.Employee, location *time.Location) dto.AttendanceInfo {
+	clock := func(moment *time.Time) *string {
+		if moment == nil {
+			return nil
+		}
+		value := moment.In(location).Format("15:04:05")
+		return &value
+	}
+	var workDuration *string
+	if d := attendance.WorkDurationTime; d != nil {
+		value := fmt.Sprintf("%02d:%02d:%02d", int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60)
+		workDuration = &value
+	}
+
+	return dto.AttendanceInfo{
+		ID:             attendance.ID.String(),
+		EmployeeID:     employee.ID.String(),
+		ShiftID:        shift.ID.String(),
+		ShiftName:      shift.ShiftName,
+		StartTime:      shift.ShiftStartTime.In(location).Format("15:04"),
+		EndTime:        shift.ShiftEndTime.In(location).Format("15:04"),
+		IDCardNumber:   helpers.DerefString(employee.IDCardNumber),
+		EmployeeName:   employee.FullName,
+		Date:           helpers.DateFormat(attendance.Date),
+		CheckInTime:    clock(attendance.CheckInTime),
+		StatusCheckIn:  attendance.StatusCheckIn,
+		CheckInNote:    attendance.CheckInNote,
+		CheckOutTime:   clock(attendance.CheckOutTime),
+		StatusCheckOut: attendance.StatusCheckOut,
+		CheckOutNote:   attendance.CheckOutNote,
+		WorkDuration:   workDuration,
+		Latitude:       attendance.Latitude,
+		Longitude:      attendance.Longitude,
+	}
 }
 
 func (s *AttendanceService) GetAttendanceHistory(ctx context.Context, employeeID, companyProfileID uuid.UUID) (*dto.DataAttendance, error) {
@@ -362,7 +322,7 @@ func (s *AttendanceService) GetAttendanceHistory(ctx context.Context, employeeID
 		return nil, err
 	}
 
-	if err := q.Find(&attendances).Error; err != nil {
+	if err := q.Scopes(utils.Paginate(ctx)).Find(&attendances).Error; err != nil {
 		return nil, err
 	}
 

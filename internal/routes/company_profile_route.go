@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func CompanyProfileRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func CompanyProfileRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 	companyProfileService := services.NewCompanyProfileService(db, &config.Cfg)
 	companyProfileHandler := handlers.NewCompanyProfileHandler(companyProfileService)
 

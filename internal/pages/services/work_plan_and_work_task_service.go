@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"humadify/helpers"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type WorkPlanAndWorkTaskServiceInterface interface {
@@ -62,6 +64,13 @@ func (s *WorkPlanAndWorkTaskService) CreateWorkPlan(userID, employeeID, companyP
 			return fmt.Errorf("invalid end date: %w", err)
 		}
 
+		if strings.TrimSpace(req.Name) == "" {
+			return invalidInput("name is required")
+		}
+		if startDate != nil && endDate != nil && endDate.Before(*startDate) {
+			return invalidInput("endDate must not be before startDate")
+		}
+
 		status := req.Status
 		if status == "" {
 			status = "To Do"
@@ -88,8 +97,8 @@ func (s *WorkPlanAndWorkTaskService) CreateWorkPlan(userID, employeeID, companyP
 				return fmt.Errorf("failed to fetch departments: %w", err)
 			}
 
-			if len(departments) == 0 {
-				return fmt.Errorf("no departments found for given ids")
+			if len(departments) != distinctCount(req.Department) {
+				return invalidInput("one or more departments were not found")
 			}
 
 			workPlan.Departments = departments
@@ -192,6 +201,10 @@ func (s *WorkPlanAndWorkTaskService) UpdateWorkPlan(userID, employeeID, companyP
 			workPlan.EndDate = endDate
 		}
 
+		if workPlan.StartDate != nil && workPlan.EndDate != nil && workPlan.EndDate.Before(*workPlan.StartDate) {
+			return invalidInput("endDate must not be before startDate")
+		}
+
 		if req.Name != "" {
 			workPlan.Name = req.Name
 		}
@@ -219,8 +232,8 @@ func (s *WorkPlanAndWorkTaskService) UpdateWorkPlan(userID, employeeID, companyP
 					return fmt.Errorf("failed to fetch departments: %w", err)
 				}
 
-				if len(departments) == 0 {
-					return fmt.Errorf("no departments found for given ids")
+				if len(departments) != distinctCount(req.Department) {
+					return invalidInput("one or more departments were not found")
 				}
 
 				if err := tx.Model(&workPlan).Association("Departments").Replace(departments); err != nil {
@@ -514,6 +527,10 @@ func (s *WorkPlanAndWorkTaskService) CreateWorkTask(
 		}
 
 		// ============================
+		if !canAccessPlan(&employee, &workPlan) {
+			return ErrPlanAccessDenied
+		}
+
 		// 3. PARSE DATES
 		// ============================
 		var startDatePtr, endDatePtr *time.Time
@@ -723,13 +740,19 @@ func (s *WorkPlanAndWorkTaskService) UpdateWorkTask(userID, employeeID, companyP
 				})
 			}
 
-			if err := tx.Model(&task).Association("AssignedEmployees").Replace(assignedEmployees); err != nil {
+			association := tx.Model(&task).Association("AssignedEmployees")
+			var err error
+			if len(assignedEmployees) == 0 {
+				err = association.Clear()
+			} else {
+				err = association.Replace(assignedEmployees)
+			}
+			if err != nil {
 				return fmt.Errorf("failed to update assigned employees: %w", err)
 			}
 		} else {
-			// jika AssignedTo kosong, clear association
-			if err := tx.Model(&task).Association("AssignedEmployees").Clear(); err != nil {
-				return fmt.Errorf("failed to clear assigned employees: %w", err)
+			for _, a := range task.AssignedEmployees {
+				assignedResp = append(assignedResp, dto.AssignedEmployees{ID: a.ID.String(), FullName: a.FullName})
 			}
 		}
 
@@ -737,7 +760,7 @@ func (s *WorkPlanAndWorkTaskService) UpdateWorkTask(userID, employeeID, companyP
 		// 7. UPDATE TIMESTAMPS
 		// ============================
 		task.UpdatedAt = time.Now()
-		if err := tx.Save(&task).Error; err != nil {
+		if err := tx.Omit(clause.Associations).Save(&task).Error; err != nil {
 			return fmt.Errorf("failed to update task: %w", err)
 		}
 
@@ -783,6 +806,11 @@ func (s *WorkPlanAndWorkTaskService) UpdateWorkTask(userID, employeeID, companyP
 
 func (s *WorkPlanAndWorkTaskService) DeleteWorkTask(userID, companyProfileID, workPlanID, taskID uuid.UUID, ipAddress string) error {
 	return s.DB.Transaction(func(tx *gorm.DB) error {
+		employee, plan, err := planForActor(tx, userID, companyProfileID, workPlanID)
+		if err != nil {
+			return err
+		}
+
 		var workTask models.WorkTask
 
 		if err := tx.
@@ -792,6 +820,11 @@ func (s *WorkPlanAndWorkTaskService) DeleteWorkTask(userID, companyProfileID, wo
 				return fmt.Errorf("work task not found")
 			}
 			return err
+		}
+
+		// Only the creator of the task or of the plan may delete it.
+		if workTask.CreatedByID != employee.ID && plan.CreatedByID != employee.ID {
+			return ErrPlanAccessDenied
 		}
 
 		if err := tx.Delete(&workTask).Error; err != nil {
@@ -807,6 +840,10 @@ func (s *WorkPlanAndWorkTaskService) DeleteWorkTask(userID, companyProfileID, wo
 }
 
 func (s *WorkPlanAndWorkTaskService) DataWorkTask(ctx context.Context, userID, companyProfileID, workPlanID uuid.UUID) (*dto.DataWorkTask, error) {
+	if _, _, err := planForActor(s.DB, userID, companyProfileID, workPlanID); err != nil {
+		return nil, err
+	}
+
 	var tasks []models.WorkTask
 
 	err := s.DB.
@@ -864,6 +901,10 @@ func (s *WorkPlanAndWorkTaskService) DataWorkTask(ctx context.Context, userID, c
 }
 
 func (s *WorkPlanAndWorkTaskService) DetailWorkTask(ctx context.Context, userID, companyProfileID, workPlanID, taskID uuid.UUID) (*dto.WorkTaskPayload, error) {
+	if _, _, err := planForActor(s.DB, userID, companyProfileID, workPlanID); err != nil {
+		return nil, err
+	}
+
 	var task models.WorkTask
 
 	err := s.DB.
@@ -909,4 +950,45 @@ func (s *WorkPlanAndWorkTaskService) DetailWorkTask(ctx context.Context, userID,
 	}
 
 	return response, nil
+}
+
+// canAccessPlan is the visibility rule of plans: the creator, or a member of one
+// of the plan's departments.
+func canAccessPlan(employee *models.Employee, plan *models.WorkPlan) bool {
+	if plan.CreatedByID == employee.ID {
+		return true
+	}
+	if employee.DepartmentID == nil {
+		return false
+	}
+	for _, department := range plan.Departments {
+		if department.ID == *employee.DepartmentID {
+			return true
+		}
+	}
+	return false
+}
+
+// planForActor loads the plan and requires that the user may access it.
+func planForActor(db *gorm.DB, userID, companyID, planID uuid.UUID) (*models.Employee, *models.WorkPlan, error) {
+	var employee models.Employee
+	if err := db.Where("user_id = ? AND company_profile_id = ?", userID, companyID).First(&employee).Error; err != nil {
+		return nil, nil, fmt.Errorf("employee not found: %w", err)
+	}
+	var plan models.WorkPlan
+	if err := db.Preload("Departments").Where("id = ? AND company_profile_id = ?", planID, companyID).First(&plan).Error; err != nil {
+		return nil, nil, fmt.Errorf("work plan not found: %w", err)
+	}
+	if !canAccessPlan(&employee, &plan) {
+		return nil, nil, ErrPlanAccessDenied
+	}
+	return &employee, &plan, nil
+}
+
+func distinctCount(values []string) int {
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		seen[strings.ToLower(strings.TrimSpace(value))] = true
+	}
+	return len(seen)
 }

@@ -17,7 +17,7 @@ type CompanyProfile struct {
 	CoverPicture  string  `json:"coverPicture"`
 
 	CurrentPackageID *uuid.UUID `gorm:"type:uuid" json:"currentPackageId"`
-	CurrentPackage   *Package   `gorm:"foreignKey:CurrentPackageID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE" json:"currentPackage,omitempty"`
+	CurrentPackage   *Package   `gorm:"foreignKey:CurrentPackageID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"currentPackage,omitempty"`
 
 	EmailAddress       *string `gorm:"type:varchar(100)" json:"emailAddress"`
 	PhoneNumberCompany *string `gorm:"type:varchar(50)" json:"phoneNumberCompany"`

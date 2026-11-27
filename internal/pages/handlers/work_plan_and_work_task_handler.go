@@ -44,7 +44,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkPlanHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -53,7 +53,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkPlanHandler - invalid employee ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -62,7 +62,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkPlanHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -77,17 +77,20 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkPlanHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	resp, err := h.WorkPlanAndWorkTaskService.CreateWorkPlan(userID, employeeID, companyID, req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] CreateWorkPlanHandler: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to create work plan",
-			Detail:  err.Error()})
+			Detail:  publicDetail(err)})
 		return
 	}
 
@@ -120,7 +123,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkPlanHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -130,7 +133,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkPlanHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -140,7 +143,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkPlanHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -150,7 +153,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkPlanHandler - bind JSON error: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request body",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -158,9 +161,12 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkPlanHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.UpdateWorkPlan(userID, uuid.Nil, companyProfileID, workPlanID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateWorkPlanHandler - update failed: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update work plan",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -192,7 +198,7 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkPlanHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -202,7 +208,7 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkPlanHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -212,16 +218,19 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkPlanHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	if err := h.WorkPlanAndWorkTaskService.DeleteWorkPlan(userID, uuid.Nil, companyProfileID, workPlanID, ipAddress); err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] DeleteWorkPlanHandler - delete failed: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to delete work plan",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -252,7 +261,7 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAllWorkPlansHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -262,7 +271,7 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAllWorkPlansHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -270,9 +279,12 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkPlanHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.DataWorkPlan(ctx, userID, companyProfileID)
 	if err != nil {
 		log.Printf("[ERROR] GetAllWorkPlansHandler - fetch failed: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch work plans",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -308,7 +320,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetWorkPlanByIDHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -318,7 +330,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetWorkPlanByIDHandler - invalid company profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -328,7 +340,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkPlanHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetWorkPlanByIDHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -336,9 +348,12 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkPlanHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.DetailWorkPlan(ctx, userID, companyProfileID, workPlanID)
 	if err != nil {
 		log.Printf("[ERROR] GetWorkPlanByIDHandler - failed to fetch work plan by ID: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch work plan by ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -377,7 +392,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkTaskHandler - bind JSON error: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request body",
-			Detail:  err.Error()})
+			Detail:  publicDetail(err)})
 		return
 	}
 
@@ -386,7 +401,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkTaskHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -396,7 +411,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkTaskHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -406,7 +421,7 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateWorkTaskHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -414,9 +429,12 @@ func (h *WorkPlanAndWorkTaskHandler) CreateWorkTaskHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.CreateWorkTask(userID, userID, companyID, workPlanID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] CreateWorkTaskHandler - create failed: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to create work task",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -455,7 +473,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkTaskHandler - invalid request body: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request body",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -465,7 +483,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkTaskHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -475,7 +493,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkTaskHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -485,7 +503,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkTaskHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -495,7 +513,7 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateWorkTaskHandler - invalid task ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid task ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -503,9 +521,12 @@ func (h *WorkPlanAndWorkTaskHandler) UpdateWorkTaskHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.UpdateWorkTask(userID, userID, companyID, workPlanID, taskID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateWorkTaskHandler - update failed: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update work task",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -543,7 +564,7 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkTaskHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -552,7 +573,7 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkTaskHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -561,7 +582,7 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkTaskHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -570,7 +591,7 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteWorkTaskHandler - invalid task ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid task ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -578,9 +599,12 @@ func (h *WorkPlanAndWorkTaskHandler) DeleteWorkTaskHandler(c *gin.Context) {
 	err = h.WorkPlanAndWorkTaskService.DeleteWorkTask(userID, companyID, workPlanID, taskID, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] DeleteWorkTaskHandler - failed to delete work task: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to delete work task",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -616,7 +640,7 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkTasksHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataWorkTasksHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -625,7 +649,7 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkTasksHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataWorkTasksHandler - invalid company Profile ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -634,7 +658,7 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkTasksHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataWorkTasksHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -642,9 +666,12 @@ func (h *WorkPlanAndWorkTaskHandler) DataWorkTasksHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.DataWorkTask(ctx, userID, companyID, workPlanID)
 	if err != nil {
 		log.Printf("[ERROR] DataWorkTasksHandler - failed to retrieve work tasks: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to retrieve work tasks",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -682,7 +709,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailWorkTaskHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -691,7 +718,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailWorkTaskHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -700,7 +727,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailWorkTaskHandler - invalid work plan ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid work plan ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -709,7 +736,7 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkTaskHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailWorkTaskHandler - invalid task ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid task ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -717,9 +744,12 @@ func (h *WorkPlanAndWorkTaskHandler) DetailWorkTaskHandler(c *gin.Context) {
 	resp, err := h.WorkPlanAndWorkTaskService.DetailWorkTask(ctx, userID, companyID, workPlanID, taskID)
 	if err != nil {
 		log.Printf("[ERROR] DetailWorkTaskHandler - failed to retrieve work task: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusNotFound, dto.Error{
 			Message: "work task not found",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

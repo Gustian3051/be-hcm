@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func JobVacancyRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func JobVacancyRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 	jobVacancyService := services.NewJobVacancyManagementService(db)
 	jobVacancyHandler := handlers.NewJobVacancyManagementHandler(jobVacancyService)
 

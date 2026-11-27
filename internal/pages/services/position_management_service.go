@@ -5,6 +5,7 @@ import (
 	"errors"
 	"humadify/internal/dto"
 	"humadify/internal/models"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -34,13 +35,16 @@ func (s *PositionService) CreatePosition(ctx context.Context, companyID uuid.UUI
 		return nil, errors.New("invalid departmentId")
 	}
 
-	// if req.Level < 1 || req.Level > 4 {
-	// 	return nil, errors.New("invalid position level")
-	// }
-
-	// if req.IsManagerial && req.Level < 3 {
-	// 	return nil, errors.New("managerial position must have level >= 3")
-	// }
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return nil, invalidInput("position name is required")
+	}
+	if req.Level < 1 || req.Level > 4 {
+		return nil, invalidInput("invalid position level")
+	}
+	if req.IsManagerial && req.Level < 3 {
+		return nil, invalidInput("managerial position must have level >= 3")
+	}
 
 	var result *dto.PositionInfo
 

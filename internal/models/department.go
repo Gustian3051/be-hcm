@@ -12,7 +12,7 @@ type Department struct {
 	CompanyProfileID uuid.UUID       `gorm:"type:uuid;not null;index" json:"companyProfileId"`
 	CompanyProfile   *CompanyProfile `gorm:"foreignKey:CompanyProfileID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE" json:"companyProfile,omitempty"`
 
-	Name string `gorm:"type:varchar(255);not null;uniqueIndex:uniq_department_company" json:"name"`
+	Name string `gorm:"type:varchar(255);not null" json:"name"`
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`

@@ -13,11 +13,11 @@ type AttendanceRule struct {
 
 	OfficeLatitude  *float64 `json:"officeLatitude,omitempty"`
 	OfficeLongitude *float64 `json:"officeLongitude,omitempty"`
-	RadiusMeters    int      `gorm:"default:100" json:"radiusMeters"`
+	RadiusMeters    int      `json:"radiusMeters"`
 
-	MaxLateMinutes  int `gorm:"default:30" json:"maxLateMinutes"`
-	MaxLateCheckIn  int `gorm:"default:30" json:"maxLateCheckIn"`
-	MaxLateCheckOut int `gorm:"default:30" json:"maxLateCheckOut"`
+	MaxLateMinutes  int `json:"maxLateMinutes"`
+	MaxLateCheckIn  int `json:"maxLateCheckIn"`
+	MaxLateCheckOut int `json:"maxLateCheckOut"`
 
 	// Timestamps
 	CreatedAt time.Time `json:"createdAt"`

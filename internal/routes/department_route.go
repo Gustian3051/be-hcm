@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func DepartmentRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func DepartmentRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 
 	departmentService := services.NewDepartmentService(db)
 	departmentHandler := handlers.NewDepartmentHandler(departmentService)

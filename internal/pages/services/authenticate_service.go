@@ -21,10 +21,12 @@ import (
 type AuthServiceInterface interface {
 	VerifyFirebaseIDToken(idToken string) (*auth.Token, error)
 	HandleOAuth(idToken, ipAddress string) (*dto.AuthResponse, error)
-	VerifyOTP(userID uuid.UUID, otp, ipAddress string) (*dto.AuthResponse, error)
-	ResendOTP(userID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error)
+	VerifyOTP(challengeID uuid.UUID, otp, ipAddress string) (*dto.AuthResponse, error)
+	ResendOTP(challengeID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error)
 	LoginManual(req dto.LoginRequest, ipAddress string) (*dto.AuthResponse, error)
 	Logout(ctx context.Context, tokenStr, ipAddress string) error
+	Refresh(ctx context.Context, refreshToken string) (*dto.AuthResponse, error)
+	RevokeRefreshToken(ctx context.Context, refreshToken string) error
 }
 
 type AuthService struct {
@@ -81,6 +83,10 @@ func (s *AuthService) HandleOAuth(idToken, ipAddress string) (*dto.AuthResponse,
 		Preload("Employees.Shift").
 		Find(&user)
 
+	if result.Error != nil {
+		return nil, fmt.Errorf("failed fetch user: %w", result.Error)
+	}
+
 	password, err := utils.GeneratePassword(10)
 	if err != nil {
 		return nil, fmt.Errorf("failed generate password: %w", err)
@@ -89,7 +95,7 @@ func (s *AuthService) HandleOAuth(idToken, ipAddress string) (*dto.AuthResponse,
 	if err != nil {
 		return nil, fmt.Errorf("hash generated password: %w", err)
 	}
-	if errors.Is(result.Error, gorm.ErrRecordNotFound) || user.ID == uuid.Nil {
+	if user.ID == uuid.Nil {
 		err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			user = models.User{
 				Email:        email,
@@ -107,17 +113,11 @@ func (s *AuthService) HandleOAuth(idToken, ipAddress string) (*dto.AuthResponse,
 		if err != nil {
 			return nil, err
 		}
-	} else if result.Error != nil {
-		return nil, fmt.Errorf("failed fetch user: %w", result.Error)
 	}
 
-	otp, err := utils.SendOTPToEmail(user.Email)
+	challengeID, err := s.startLoginChallenge(ctx, &user)
 	if err != nil {
-		return nil, fmt.Errorf("failed send otp: %w", err)
-	}
-
-	if err := utils.SaveOTPToRedis(ctx, s.RedisClient, user.ID, otp); err != nil {
-		return nil, fmt.Errorf("failed save otp redis: %w", err)
+		return nil, err
 	}
 
 	_ = utils.LogAction(s.DB, user.ID, uuid.Nil, "OAuth Login Requested", ipAddress)
@@ -161,7 +161,8 @@ func (s *AuthService) HandleOAuth(idToken, ipAddress string) (*dto.AuthResponse,
 		OtpRequest:   true,
 		NeedsProfile: user.NeedsProfile,
 		UserInfo: dto.UserInfo{
-			ID:         user.ID.String(),
+			// The pre-OTP ID is the login challenge, not the user ID.
+			ID:         challengeID.String(),
 			EmployeeID: employeeID,
 			Name:       fullName,
 			Email:      user.Email,
@@ -176,6 +177,11 @@ func (s *AuthService) HandleOAuth(idToken, ipAddress string) (*dto.AuthResponse,
 func (s *AuthService) LoginManual(req dto.LoginRequest, ipAddress string) (*dto.AuthResponse, error) {
 	ctx := context.Background()
 
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if err := utils.ConsumeLimit(ctx, s.RedisClient, passwordAttemptKey(email), maxPasswordAttempts, passwordAttemptWindow); err != nil {
+		return nil, err
+	}
+
 	var user models.User
 
 	err := s.DB.WithContext(ctx).
@@ -185,7 +191,7 @@ func (s *AuthService) LoginManual(req dto.LoginRequest, ipAddress string) (*dto.
 		First(&user).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, errors.New("email atau password salah")
+		return nil, ErrInvalidCredentials
 	}
 
 	if err != nil {
@@ -194,7 +200,11 @@ func (s *AuthService) LoginManual(req dto.LoginRequest, ipAddress string) (*dto.
 
 	passwordMatched, passwordNeedsRehash := utils.VerifyStoredPassword(req.Password, user.Password)
 	if !passwordMatched {
-		return nil, errors.New("email atau password tidak sesuai")
+		return nil, ErrInvalidCredentials
+	}
+
+	if err := s.RedisClient.Del(ctx, passwordAttemptKey(email)).Err(); err != nil {
+		return nil, fmt.Errorf("clear login attempts: %w", err)
 	}
 
 	// Transparently migrate a legacy plaintext password after a successful login.
@@ -208,13 +218,9 @@ func (s *AuthService) LoginManual(req dto.LoginRequest, ipAddress string) (*dto.
 		}
 	}
 
-	otp, err := utils.SendOTPToEmail(user.Email)
+	challengeID, err := s.startLoginChallenge(ctx, &user)
 	if err != nil {
-		return nil, fmt.Errorf("failed send otp: %w", err)
-	}
-
-	if err := utils.SaveOTPToRedis(ctx, s.RedisClient, user.ID, otp); err != nil {
-		return nil, fmt.Errorf("failed save otp redis: %w", err)
+		return nil, err
 	}
 
 	_ = utils.LogAction(s.DB, user.ID, uuid.Nil, "Manual Login Requested", ipAddress)
@@ -257,7 +263,8 @@ func (s *AuthService) LoginManual(req dto.LoginRequest, ipAddress string) (*dto.
 		OtpRequest:   true,
 		NeedsProfile: user.NeedsProfile,
 		UserInfo: dto.UserInfo{
-			ID:         user.ID.String(),
+			// The pre-OTP ID is the login challenge, not the user ID.
+			ID:         challengeID.String(),
 			EmployeeID: employeeID,
 			Name:       fullName,
 			Email:      user.Email,
@@ -269,23 +276,24 @@ func (s *AuthService) LoginManual(req dto.LoginRequest, ipAddress string) (*dto.
 	}, nil
 }
 
-func (s *AuthService) VerifyOTP(userID uuid.UUID, otp, ipAddress string) (*dto.AuthResponse, error) {
-	const maxAttempts = 5
+func (s *AuthService) VerifyOTP(challengeID uuid.UUID, otp, ipAddress string) (*dto.AuthResponse, error) {
 	ctx := context.Background()
+
+	userID, err := s.challengeUserID(ctx, challengeID)
+	if err != nil {
+		return nil, err
+	}
+	// Counted before comparing, and kept across resends and challenges.
+	if err := utils.ConsumeLimit(ctx, s.RedisClient, otpAttemptKey(userID.String()), maxLoginOTPAttempts, loginOTPAttemptWindow); err != nil {
+		return nil, err
+	}
 
 	otpData, err := utils.GetOTP(ctx, s.RedisClient, userID.String())
 	if err != nil || otpData == nil {
 		return nil, errors.New("otp expired or invalid")
 	}
 
-	if otpData.Attempts >= maxAttempts {
-		return nil, errors.New("too many attempts, otp blocked")
-	}
-
 	if len(otpData.Code) != len(otp) || subtle.ConstantTimeCompare([]byte(otpData.Code), []byte(otp)) != 1 {
-		if err := utils.IncrementOTPAttempts(ctx, s.RedisClient, userID.String()); err != nil {
-			return nil, fmt.Errorf("failed increment otp attempts: %w", err)
-		}
 		return nil, errors.New("invalid otp")
 	}
 
@@ -385,6 +393,17 @@ func (s *AuthService) VerifyOTP(userID uuid.UUID, otp, ipAddress string) (*dto.A
 		user.IsVerified = true
 	}
 
+	// Only the request that removes the challenge may use it.
+	consumed, err := s.RedisClient.Del(ctx, loginChallengePrefix+challengeID.String()).Result()
+	if err != nil {
+		return nil, fmt.Errorf("consume login challenge: %w", err)
+	}
+	if consumed == 0 {
+		return nil, ErrInvalidLoginChallenge
+	}
+	if err := s.RedisClient.Del(ctx, otpAttemptKey(userID.String())).Err(); err != nil {
+		return nil, fmt.Errorf("clear OTP attempts: %w", err)
+	}
 	if err := utils.DeleteOTP(ctx, s.RedisClient, user.ID.String()); err != nil {
 		return nil, fmt.Errorf("delete verified OTP: %w", err)
 	}
@@ -410,45 +429,23 @@ func (s *AuthService) VerifyOTP(userID uuid.UUID, otp, ipAddress string) (*dto.A
 	}, nil
 }
 
-func (s *AuthService) ResendOTP(userID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error) {
+func (s *AuthService) ResendOTP(challengeID uuid.UUID, ipAddress string) (*dto.ResendOTPResponse, error) {
 	ctx := context.Background()
-	var user models.User
-
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ?", userID).
-			First(&user).Error; err != nil {
-			return fmt.Errorf("user tidak ditemukan: %w", err)
-		}
-
-		limitKey := "otp:resend:" + userID.String()
-		count, _ := s.RedisClient.Get(ctx, limitKey).Int()
-
-		if count >= 3 {
-			return errors.New("resend otp dibatasi, coba lagi nanti")
-		}
-
-		s.RedisClient.Incr(ctx, limitKey)
-		s.RedisClient.Expire(ctx, limitKey, 1*time.Minute)
-
-		otp, err := utils.SendOTPToEmail(user.Email)
-		if err != nil {
-			return fmt.Errorf("gagal mengirim otp: %w", err)
-		}
-
-		if err := utils.SaveOTPToRedis(ctx, s.RedisClient, user.ID, otp); err != nil {
-			return fmt.Errorf("gagal set otp ke redis: %w", err)
-		}
-
-		_ = utils.LogAction(s.DB, userID, uuid.Nil, "Resend OTP", ipAddress)
-
-		return nil
-	})
-
+	userID, err := s.challengeUserID(ctx, challengeID)
 	if err != nil {
 		return nil, err
 	}
+	var user models.User
+	if err := s.DB.WithContext(ctx).First(&user, "id = ?", userID).Error; err != nil {
+		return nil, fmt.Errorf("user tidak ditemukan: %w", err)
+	}
+	if err := s.sendLoginOTP(ctx, &user); err != nil {
+		return nil, err
+	}
+	if err := s.RedisClient.Expire(ctx, loginChallengePrefix+challengeID.String(), loginChallengeTTL).Err(); err != nil {
+		return nil, fmt.Errorf("extend login challenge: %w", err)
+	}
+	_ = utils.LogAction(s.DB, userID, uuid.Nil, "Resend OTP", ipAddress)
 
 	return &dto.ResendOTPResponse{
 		Message: "berhasil mengirim ulang otp",

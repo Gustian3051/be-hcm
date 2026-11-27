@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"humadify/config"
@@ -54,6 +55,7 @@ func (s *CompanyProfileService) GetCompanyForUser(ctx context.Context, user *mod
 	var company models.CompanyProfile
 	if err := s.DB.WithContext(ctx).
 		Preload("CompanyPackageHistory", "is_active = ?", true).
+		Preload("CompanyPackageHistory.Package").
 		Where("id = ?", *user.CompanyProfileID).
 		First(&company).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -74,7 +76,9 @@ func (s *CompanyProfileService) GetCompanyForUser(ctx context.Context, user *mod
 	}
 	if activePackage != nil {
 		startDate = helpers.DateFormat(activePackage.StartDate)
-		endDate = helpers.DateFormat(*activePackage.EndDate)
+		if activePackage.EndDate != nil {
+			endDate = helpers.DateFormat(*activePackage.EndDate)
+		}
 		if activePackage.Package != nil {
 			packageName = activePackage.Package.Name
 		}
@@ -96,6 +100,10 @@ func (s *CompanyProfileService) GetCompanyForUser(ctx context.Context, user *mod
 
 func (s *CompanyProfileService) GeneralInformation(ctx context.Context, userID uuid.UUID, companyID uuid.UUID, req *dto.GeneralInformationUpdate, ipAddress string) (*dto.CompanyProfileResponse, error) {
 
+	req.Name = strings.TrimSpace(req.Name)
+	// Replaced files are removed after the commit, new ones if it fails.
+	var replaced, uploaded []string
+
 	var resp *dto.CompanyProfileResponse
 
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -105,6 +113,13 @@ func (s *CompanyProfileService) GeneralInformation(ctx context.Context, userID u
 			return fmt.Errorf("company not found: %w", err)
 		}
 
+		var taken int64
+		if err := tx.Model(&models.CompanyProfile{}).Where("LOWER(name) = LOWER(?) AND id <> ?", req.Name, company.ID).Count(&taken).Error; err != nil {
+			return fmt.Errorf("check company name: %w", err)
+		}
+		if taken > 0 {
+			return utils.ErrCompanyNameTaken
+		}
 		company.Name = req.Name
 		company.BussinessType = req.BussinessType
 
@@ -126,9 +141,8 @@ func (s *CompanyProfileService) GeneralInformation(ctx context.Context, userID u
 				return fmt.Errorf("failed upload cover picture: %w", err)
 			}
 
-			if company.CoverPicture != "" {
-				_ = utils.DeleteFileFromMinio(ctx, company.CoverPicture)
-			}
+			replaced = append(replaced, company.CoverPicture)
+			uploaded = append(uploaded, uploadRes.ObjectName)
 
 			company.CoverPicture = uploadRes.ObjectName
 		}
@@ -151,9 +165,8 @@ func (s *CompanyProfileService) GeneralInformation(ctx context.Context, userID u
 				return fmt.Errorf("failed upload picture: %w", err)
 			}
 
-			if company.Picture != "" {
-				_ = utils.DeleteFileFromMinio(ctx, company.Picture)
-			}
+			replaced = append(replaced, company.Picture)
+			uploaded = append(uploaded, uploadRes.ObjectName)
 
 			company.Picture = uploadRes.ObjectName
 		}
@@ -219,8 +232,10 @@ func (s *CompanyProfileService) GeneralInformation(ctx context.Context, userID u
 	})
 
 	if err != nil {
+		removeUploads(ctx, uploaded...)
 		return nil, err
 	}
+	removeUploads(ctx, replaced...)
 
 	return resp, nil
 }
@@ -411,6 +426,7 @@ func (s *CompanyProfileService) UploadCompanyDocument(ctx context.Context, userI
 
 	var resp *dto.CompanyProfileResponse
 
+	var uploaded string
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		var company models.CompanyProfile
 		if err := tx.First(&company, "id = ?", companyID).Error; err != nil {
@@ -421,11 +437,14 @@ func (s *CompanyProfileService) UploadCompanyDocument(ctx context.Context, userI
 			return fmt.Errorf("no file provided")
 		}
 
-		folder := fmt.Sprintf("company_documents/%s", companyID.String())
-		uploadResult, err := utils.UploadFileToMinio(ctx, req.File, folder)
+		// Not "company_documents/": legacy objects there block nested keys in MinIO.
+		objectName := utils.UniqueObjectName(fmt.Sprintf("company-documents/%s", companyID), req.File.Filename)
+		uploadResult, err := utils.UploadFileToMinio(ctx, req.File, objectName)
 		if err != nil {
 			return fmt.Errorf("failed to upload to MinIO: %w", err)
 		}
+
+		uploaded = uploadResult.ObjectName
 
 		newFile := models.File{
 			CompanyProfileID: company.ID,
@@ -469,6 +488,7 @@ func (s *CompanyProfileService) UploadCompanyDocument(ctx context.Context, userI
 	})
 
 	if err != nil {
+		removeUploads(ctx, uploaded)
 		return nil, err
 	}
 
@@ -493,8 +513,17 @@ func (s *CompanyProfileService) DeleteCompanyDocument(ctx context.Context, userI
 			return fmt.Errorf("failed to find file: %w", err)
 		}
 
-		if err := database.MinioClient.RemoveObject(ctx, config.Cfg.MinioBucket, file.FilePath, minio.RemoveObjectOptions{}); err != nil {
-			return fmt.Errorf("failed to delete file from MinIO: %w", err)
+		// Older uploads share one object per company; keep it while still referenced.
+		var sharing int64
+		if err := tx.Model(&models.File{}).
+			Where("file_path = ? AND id <> ?", file.FilePath, file.ID).
+			Count(&sharing).Error; err != nil {
+			return fmt.Errorf("failed to check file references: %w", err)
+		}
+		if sharing == 0 {
+			if err := database.MinioClient.RemoveObject(ctx, config.Cfg.MinioBucket, file.FilePath, minio.RemoveObjectOptions{}); err != nil {
+				return fmt.Errorf("failed to delete file from MinIO: %w", err)
+			}
 		}
 
 		if err := tx.Delete(&file).Error; err != nil {

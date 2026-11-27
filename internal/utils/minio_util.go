@@ -8,8 +8,11 @@ import (
 	"log"
 	"mime/multipart"
 	"net/url"
+	"path"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 )
 
@@ -20,6 +23,12 @@ type MinioUploadResult struct {
 	ContentType string
 }
 
+// UniqueObjectName returns a new object key under prefix, keeping only the
+// extension of the client file name, so uploads never overwrite each other.
+func UniqueObjectName(prefix, fileName string) string {
+	return prefix + "/" + uuid.NewString() + strings.ToLower(path.Ext(fileName))
+}
+
 func UploadFileToMinio(ctx context.Context, fileHeader *multipart.FileHeader, objectPath string) (*MinioUploadResult, error) {
 
 	file, err := fileHeader.Open()
@@ -28,6 +37,11 @@ func UploadFileToMinio(ctx context.Context, fileHeader *multipart.FileHeader, ob
 	}
 	defer file.Close()
 
+	contentType, err := detectUploadType(fileHeader, file)
+	if err != nil {
+		return nil, err
+	}
+
 	info, err := database.MinioClient.PutObject(
 		ctx,
 		config.Cfg.MinioBucket,
@@ -35,7 +49,7 @@ func UploadFileToMinio(ctx context.Context, fileHeader *multipart.FileHeader, ob
 		file,
 		fileHeader.Size,
 		minio.PutObjectOptions{
-			ContentType: fileHeader.Header.Get("Content-Type"),
+			ContentType: contentType,
 		},
 	)
 	if err != nil {
@@ -53,7 +67,7 @@ func UploadFileToMinio(ctx context.Context, fileHeader *multipart.FileHeader, ob
 		ObjectName:  objectPath,
 		URL:         fileURL,
 		Size:        info.Size,
-		ContentType: fileHeader.Header.Get("Content-Type"),
+		ContentType: contentType,
 	}, nil
 }
 

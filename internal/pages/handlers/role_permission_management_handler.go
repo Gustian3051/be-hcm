@@ -4,7 +4,6 @@ import (
 	"humadify/internal/dto"
 	"humadify/internal/middleware"
 	"humadify/internal/pages/services"
-	"humadify/internal/utils"
 	"log"
 	"net/http"
 
@@ -41,7 +40,7 @@ func (h *RoleAndPermissionHandler) CreateRoleAndPermissionHandler(c *gin.Context
 
 	companyIDStr := middleware.GetCompanyProfileID(c)
 	userIDStr := middleware.GetUserID(c)
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -50,7 +49,7 @@ func (h *RoleAndPermissionHandler) CreateRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] CreateRoleAndPermissionHandler - invalid payload, userID: %s, companyID: %s, reason: %v", userIDStr, companyIDStr, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -59,7 +58,7 @@ func (h *RoleAndPermissionHandler) CreateRoleAndPermissionHandler(c *gin.Context
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -68,7 +67,7 @@ func (h *RoleAndPermissionHandler) CreateRoleAndPermissionHandler(c *gin.Context
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -76,9 +75,12 @@ func (h *RoleAndPermissionHandler) CreateRoleAndPermissionHandler(c *gin.Context
 	resp, err := h.RoleAndPermissionService.CreateRoleWithPermission(userID, companyID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] CreateRoleAndPermissionHandler - failed to create role: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to create role",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -110,7 +112,7 @@ func (h *RoleAndPermissionHandler) UpdateRoleAndPermissionHandler(c *gin.Context
 
 	userIDStr := middleware.GetUserID(c)
 	companyIDStr := middleware.GetCompanyProfileID(c)
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -120,7 +122,7 @@ func (h *RoleAndPermissionHandler) UpdateRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateRoleAndPermissionHandler - invalid role ID: %s, reason: %v", param, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid role ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -130,7 +132,7 @@ func (h *RoleAndPermissionHandler) UpdateRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateRoleAndPermissionHandler - invalid user ID: %s, reason: %v", userIDStr, err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -140,7 +142,7 @@ func (h *RoleAndPermissionHandler) UpdateRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateRoleAndPermissionHandler - invalid company ID: %s, reason: %v", companyIDStr, err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -149,7 +151,7 @@ func (h *RoleAndPermissionHandler) UpdateRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] UpdateRoleAndPermissionHandler - invalid request payload, user ID: %s, company ID: %s, reason: %v", userID, companyID, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -157,9 +159,12 @@ func (h *RoleAndPermissionHandler) UpdateRoleAndPermissionHandler(c *gin.Context
 	resp, err := h.RoleAndPermissionService.UpdateRoleWithPermission(userID, companyID, roleID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateRoleAndPermissionHandler - failed to update role: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to create role",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -185,7 +190,7 @@ func (h *RoleAndPermissionHandler) DeleteRoleAndPermissionHandler(c *gin.Context
 
 	userIDStr := middleware.GetUserID(c)
 	companyIDStr := middleware.GetCompanyProfileID(c)
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}
@@ -195,7 +200,7 @@ func (h *RoleAndPermissionHandler) DeleteRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] DeleteRoleAndPermissionHandler - invalid user ID: %s, reason: %v", userIDStr, err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -205,7 +210,7 @@ func (h *RoleAndPermissionHandler) DeleteRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] DeleteRoleAndPermissionHandler - invalid company ID: %s, reason: %v", companyIDStr, err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -215,7 +220,7 @@ func (h *RoleAndPermissionHandler) DeleteRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] DeleteRoleAndPermissionHandler - invalid role ID: %s, reason: %v", param, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid role ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -223,9 +228,12 @@ func (h *RoleAndPermissionHandler) DeleteRoleAndPermissionHandler(c *gin.Context
 	err = h.RoleAndPermissionService.DeleteRoleWithPermission(userID, companyID, roleID, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] DeleteRoleAndPermissionHandler - failed to delete role: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to delete role",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -259,7 +267,7 @@ func (h *RoleAndPermissionHandler) DetailRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] DetailRoleAndPermissionHandler - invalid company ID: %s, reason: %v", companyIDStr, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -269,7 +277,7 @@ func (h *RoleAndPermissionHandler) DetailRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] DetailRoleAndPermissionHandler - invalid role ID: %s, reason: %v", param, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid role ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -284,7 +292,7 @@ func (h *RoleAndPermissionHandler) DetailRoleAndPermissionHandler(c *gin.Context
 		log.Printf("[ERROR] DetailRoleAndPermissionHandler - failed to get role and permissions, company ID: %s, role ID: %s, reason: %v", companyID, roleID, err)
 		c.JSON(status, dto.Error{
 			Message: "failed to get role and permissions",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -312,7 +320,7 @@ func (h *RoleAndPermissionHandler) DataRoleAndPermissionHandler(c *gin.Context) 
 		log.Printf("[ERROR] DataRoleAndPermissionHandler - invalid company ID: %s, reason: %v", companyIDStr, err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -322,7 +330,7 @@ func (h *RoleAndPermissionHandler) DataRoleAndPermissionHandler(c *gin.Context) 
 		log.Printf("[ERROR] DataRoleAndPermissionHandler - failed to fetch roles, company ID: %s, reason: %v", companyID, err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch roles and permissions",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -351,7 +359,7 @@ func (h *RoleAndPermissionHandler) DataPermissionsHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataPermissionsHandler - invalid companyID: %s, reason: %v", companyID, err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -361,7 +369,7 @@ func (h *RoleAndPermissionHandler) DataPermissionsHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataPermissionsHandler - failed to group permissions, reason: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to group permissions",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

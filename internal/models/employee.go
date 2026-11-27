@@ -3,6 +3,8 @@ package models
 import (
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
+	"strings"
 	"time"
 )
 
@@ -22,8 +24,8 @@ type Employee struct {
 	BirthPlace      *string    `gorm:"size:255" json:"birthPlace"`
 	BirthDate       *time.Time `json:"birthDate"`
 	Gender          *string    `gorm:"size:50" json:"gender"`
-	KTPNumber       *string    `gorm:"uniqueIndex:uni_ktp_company;size:50" json:"ktpNumber"`
-	NPWPNumber      *string    `gorm:"uniqueIndex:uni_npwp_company;size:50" json:"npwpNumber"`
+	KTPNumber       *string    `gorm:"size:50" json:"ktpNumber"`
+	NPWPNumber      *string    `gorm:"size:50" json:"npwpNumber"`
 	MaritalStatus   *string    `gorm:"size:50" json:"maritalStatus"`
 	Citizenship     *string    `gorm:"size:50" json:"citizenship"`
 	Religion        *string    `gorm:"size:50" json:"religion"`
@@ -32,7 +34,7 @@ type Employee struct {
 	BloodType       *string    `gorm:"size:50" json:"bloodType"`
 
 	// work data
-	IDCardNumber     *string         `gorm:"uniqueIndex:uni_idcard_company;size:50" json:"idCardNumber"`
+	IDCardNumber     *string         `gorm:"size:50" json:"idCardNumber"`
 	JoinedDate       *time.Time      `json:"joinedDate"`
 	EmploymentStatus string          `gorm:"size:50" json:"employmentStatus"`
 	Role             *Role           `gorm:"foreignKey:RoleID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL" json:"role,omitempty"`
@@ -84,4 +86,15 @@ type Employee struct {
 	WorkPlans        []WorkPlan        `gorm:"foreignKey:CreatedByID" json:"workPlans,omitempty"`
 	LeaveBalances    []LeaveBalance    `gorm:"foreignKey:EmployeeID" json:"leaveBalances,omitempty"`
 	WorkLeaves       []WorkLeave       `gorm:"foreignKey:EmployeeID" json:"workLeaves,omitempty"`
+}
+
+// BeforeSave stores missing identity numbers as NULL, because empty strings would
+// collide in the unique indexes.
+func (e *Employee) BeforeSave(*gorm.DB) error {
+	for _, number := range []**string{&e.KTPNumber, &e.NPWPNumber, &e.IDCardNumber} {
+		if *number != nil && strings.TrimSpace(**number) == "" {
+			*number = nil
+		}
+	}
+	return nil
 }

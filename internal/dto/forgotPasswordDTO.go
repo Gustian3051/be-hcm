@@ -17,6 +17,7 @@ type ForgotPasswordResponse struct {
 }
 
 type ResetPasswordRequest struct {
+	Token           string `json:"token,omitempty"`
 	NewPassword     string `json:"newPassword" binding:"required,min=8" example:"password"`
 	ConfirmPassword string `json:"confirmPassword" binding:"required,min=8" example:"password"`
 }

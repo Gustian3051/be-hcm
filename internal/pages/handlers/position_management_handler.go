@@ -27,7 +27,7 @@ func (h *PositionHandler) CreatePosition(c *gin.Context) {
 		log.Printf("[ERROR] CreatePositionHandler - failed to parse request: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -38,7 +38,7 @@ func (h *PositionHandler) CreatePosition(c *gin.Context) {
 		log.Printf("[ERROR] CreatePositionHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -49,10 +49,13 @@ func (h *PositionHandler) CreatePosition(c *gin.Context) {
 		req,
 	)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] CreatePositionHandler - failed to create position: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to create position",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -69,7 +72,7 @@ func (h *PositionHandler) UpdatePosition(c *gin.Context) {
 		log.Printf("[ERROR] UpdatePositionHandler - failed to parse request: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -80,7 +83,7 @@ func (h *PositionHandler) UpdatePosition(c *gin.Context) {
 		log.Printf("[ERROR] UpdatePositionHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -92,10 +95,13 @@ func (h *PositionHandler) UpdatePosition(c *gin.Context) {
 		req,
 	)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] UpdatePositionHandler - failed to update position: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to update position",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -113,7 +119,7 @@ func (h *PositionHandler) DeletePosition(c *gin.Context) {
 		log.Printf("[ERROR] DeletePositionHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -126,7 +132,7 @@ func (h *PositionHandler) DeletePosition(c *gin.Context) {
 		log.Printf("[ERROR] DeletePositionHandler - failed to delete position: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to delete position",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -146,10 +152,13 @@ func (h *PositionHandler) DataPositions(c *gin.Context) {
 	companyIDStr := middleware.GetCompanyProfileID(c)
 	companyID, err := uuid.Parse(companyIDStr)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] DataPositionsHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusUnauthorized, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -163,7 +172,7 @@ func (h *PositionHandler) DataPositions(c *gin.Context) {
 		log.Printf("[ERROR] DataPositionsHandler - failed to list positions: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to list positions",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

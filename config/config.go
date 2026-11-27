@@ -16,6 +16,10 @@ type Config struct {
 	AppEnv         string
 	Timezone       string
 	AllowedOrigins []string
+	// TrustedProxies lists the reverse proxies whose forwarding headers are honoured.
+	TrustedProxies []string
+	// PublicRateLimit is the number of unauthenticated POSTs per IP, route and minute.
+	PublicRateLimit int
 
 	JwtSecret      string
 	JWTSecretBytes []byte
@@ -91,10 +95,12 @@ func LoadConfig(envFilePath ...string) error {
 	}
 
 	Cfg = Config{
-		AppEnv:         strings.ToLower(strings.TrimSpace(viper.GetString("APP_ENV"))),
-		AppPort:        strings.TrimPrefix(strings.TrimSpace(viper.GetString("APP_PORT")), ":"),
-		Timezone:       strings.TrimSpace(viper.GetString("TIMEZONE")),
-		AllowedOrigins: splitCSV(viper.GetString("CORS_ALLOWED_ORIGINS")),
+		AppEnv:          strings.ToLower(strings.TrimSpace(viper.GetString("APP_ENV"))),
+		AppPort:         strings.TrimPrefix(strings.TrimSpace(viper.GetString("APP_PORT")), ":"),
+		Timezone:        strings.TrimSpace(viper.GetString("TIMEZONE")),
+		AllowedOrigins:  splitCSV(viper.GetString("CORS_ALLOWED_ORIGINS")),
+		TrustedProxies:  splitCSV(viper.GetString("TRUSTED_PROXIES")),
+		PublicRateLimit: viper.GetInt("PUBLIC_RATE_LIMIT_PER_MINUTE"),
 
 		JwtSecret:      jwtSecret,
 		JWTSecretBytes: jwtKey,
@@ -112,12 +118,12 @@ func LoadConfig(envFilePath ...string) error {
 		RedisPort: strings.TrimSpace(viper.GetString("REDIS_PORT")),
 		RedisPass: viper.GetString("REDIS_PASSWORD"),
 
-		MinioEndpoint:  strings.TrimSpace(viper.GetString("MINIO_ENDPOINT")),
-		MinioAccess:    strings.TrimSpace(viper.GetString("MINIO_ACCESS_KEY")),
-		MinioSecret:    viper.GetString("MINIO_SECRET_KEY"),
-		MinioBucket:    strings.TrimSpace(viper.GetString("MINIO_BUCKET_NAME")),
-		MinioPublicURL: strings.TrimRight(strings.TrimSpace(viper.GetString("MINIO_PUBLIC_URL")), "/"),
-		MinioUseSSL:    viper.GetBool("MINIO_USE_SSL"),
+		MinioEndpoint:  strings.TrimSpace(viper.GetString("RUSTFS_ENDPOINT")),
+		MinioAccess:    strings.TrimSpace(viper.GetString("RUSTFS_ACCESS_KEY")),
+		MinioSecret:    viper.GetString("RUSTFS_SECRET_KEY"),
+		MinioBucket:    strings.TrimSpace(viper.GetString("RUSTFS_BUCKET_NAME")),
+		MinioPublicURL: strings.TrimRight(strings.TrimSpace(viper.GetString("RUSTFS_PUBLIC_URL")), "/"),
+		MinioUseSSL:    viper.GetBool("RUSTFS_USE_SSL"),
 
 		SMTPHost: strings.TrimSpace(viper.GetString("SMTP_HOST")),
 		SMTPPort: strings.TrimSpace(viper.GetString("SMTP_PORT")),
@@ -140,11 +146,12 @@ func setDefaults() {
 	viper.SetDefault("APP_PORT", "9090")
 	viper.SetDefault("TIMEZONE", "Asia/Jakarta")
 	viper.SetDefault("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
+	viper.SetDefault("PUBLIC_RATE_LIMIT_PER_MINUTE", 60)
 	viper.SetDefault("DB_PORT", "5432")
 	viper.SetDefault("DB_SSLMODE", "disable")
 	viper.SetDefault("REDIS_HOST", "localhost")
 	viper.SetDefault("REDIS_PORT", "6379")
-	viper.SetDefault("MINIO_USE_SSL", false)
+	viper.SetDefault("RUSTFS_USE_SSL", false)
 }
 
 func (c Config) validate() error {
@@ -157,11 +164,11 @@ func (c Config) validate() error {
 		"DB_NAME":                 c.DBName,
 		"REDIS_HOST":              c.RedisHost,
 		"REDIS_PORT":              c.RedisPort,
-		"MINIO_ENDPOINT":          c.MinioEndpoint,
-		"MINIO_ACCESS_KEY":        c.MinioAccess,
-		"MINIO_SECRET_KEY":        c.MinioSecret,
-		"MINIO_BUCKET_NAME":       c.MinioBucket,
-		"MINIO_PUBLIC_URL":        c.MinioPublicURL,
+		"RUSTFS_ENDPOINT":         c.MinioEndpoint,
+		"RUSTFS_ACCESS_KEY":       c.MinioAccess,
+		"RUSTFS_SECRET_KEY":       c.MinioSecret,
+		"RUSTFS_BUCKET_NAME":      c.MinioBucket,
+		"RUSTFS_PUBLIC_URL":       c.MinioPublicURL,
 		"SMTP_HOST":               c.SMTPHost,
 		"SMTP_PORT":               c.SMTPPort,
 		"SMTP_USER":               c.SMTPUser,

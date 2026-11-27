@@ -2,12 +2,12 @@ package dto
 
 // shift
 type ShiftRequest struct {
-	ShiftName      string   `json:"shiftName" validate:"required"`
-	WorkDayIDs     []string `json:"workDayIds" validate:"required,min=1,dive,uuid"`
-	DateStart      string   `json:"dateStart" validate:"required,datetime=2006-01-02"`
-	DateEnd        string   `json:"dateEnd" validate:"required,datetime=2006-01-02"`
-	ShiftStartTime string   `json:"shiftStartTime" validate:"required,datetime=15:04"`
-	ShiftEndTime   string   `json:"shiftEndTime" validate:"required,datetime=15:04"`
+	ShiftName      string   `json:"shiftName" binding:"required"`
+	WorkDayIDs     []string `json:"workDayIds" binding:"required,min=1,dive,uuid"`
+	DateStart      string   `json:"dateStart" binding:"required,datetime=2006-01-02"`
+	DateEnd        string   `json:"dateEnd" binding:"required,datetime=2006-01-02"`
+	ShiftStartTime string   `json:"shiftStartTime" binding:"required,datetime=15:04"`
+	ShiftEndTime   string   `json:"shiftEndTime" binding:"required,datetime=15:04"`
 	IsNightShift   bool     `json:"isNightShift"`
 	IsActive       bool     `json:"isActive"`
 }

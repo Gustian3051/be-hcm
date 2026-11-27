@@ -43,6 +43,9 @@ func (h *ForgotPasswordHandler) ForgotPasswordHandler(c *gin.Context) {
 	response, err := h.ForgotPasswordService.RequestForgotPassword(c.Request.Context(), req, requestIPAddress(c))
 	if err != nil {
 		log.Printf("[ERROR] forgot password request failed: %v", err)
+		if respondRateLimited(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{Message: "failed to send password reset OTP"})
 		return
 	}
@@ -79,6 +82,9 @@ func (h *ForgotPasswordHandler) VerifyOTPForgotPasswordHandler(c *gin.Context) {
 	response, err := h.ForgotPasswordService.VerifyOTPPassword(c.Request.Context(), req, userID, requestIPAddress(c))
 	if err != nil {
 		log.Printf("[ERROR] verify reset OTP failed for user %s: %v", userID, err)
+		if respondRateLimited(c, err) {
+			return
+		}
 		status := http.StatusInternalServerError
 		message := "failed to verify OTP"
 		if errors.Is(err, services.ErrInvalidOTP) {
@@ -113,6 +119,13 @@ func (h *ForgotPasswordHandler) ResendOTPForgotPasswordHandler(c *gin.Context) {
 	response, err := h.ForgotPasswordService.ResendOTPPassword(c.Request.Context(), userID, requestIPAddress(c))
 	if err != nil {
 		log.Printf("[ERROR] resend reset OTP failed for user %s: %v", userID, err)
+		if respondRateLimited(c, err) {
+			return
+		}
+		if errors.Is(err, services.ErrInvalidOTP) {
+			c.JSON(http.StatusUnauthorized, dto.Error{Message: "invalid or expired reset session"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{Message: "failed to resend OTP"})
 		return
 	}
@@ -139,7 +152,11 @@ func (h *ForgotPasswordHandler) ResetPasswordHandler(c *gin.Context) {
 		return
 	}
 
-	response, err := h.ForgotPasswordService.ResetPassword(c.Request.Context(), c.Param("token"), req, requestIPAddress(c))
+	token := c.Param("token")
+	if token == "" {
+		token = req.Token
+	}
+	response, err := h.ForgotPasswordService.ResetPassword(c.Request.Context(), token, req, requestIPAddress(c))
 	if err != nil {
 		log.Printf("[ERROR] reset password failed: %v", err)
 		status := http.StatusInternalServerError
@@ -154,8 +171,16 @@ func (h *ForgotPasswordHandler) ResetPasswordHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+func respondRateLimited(c *gin.Context, err error) bool {
+	if !errors.Is(err, utils.ErrOTPRateLimited) {
+		return false
+	}
+	c.JSON(http.StatusTooManyRequests, dto.Error{Message: "too many attempts, try again later"})
+	return true
+}
+
 func requestIPAddress(c *gin.Context) string {
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		return "unknown"
 	}

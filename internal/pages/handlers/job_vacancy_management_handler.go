@@ -43,7 +43,7 @@ func (h *JobVacancyManagementHandler) CreateJobVacancyHandler(c *gin.Context) {
 	if err := c.ShouldBind(&req); err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -54,17 +54,17 @@ func (h *JobVacancyManagementHandler) CreateJobVacancyHandler(c *gin.Context) {
 
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid user ID", Detail: publicDetail(err)})
 		return
 	}
 	employeeID, err := uuid.Parse(employeeIDStr)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid employee ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid employee ID", Detail: publicDetail(err)})
 		return
 	}
 	companyID, err := uuid.Parse(companyIDStr)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company ID", Detail: err.Error()})
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "invalid company ID", Detail: publicDetail(err)})
 		return
 	}
 
@@ -75,10 +75,13 @@ func (h *JobVacancyManagementHandler) CreateJobVacancyHandler(c *gin.Context) {
 
 	resp, err := h.JobVacancyManagementService.CreateJobVacancy(userID, employeeID, companyID, &req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] CreateJobVacancyHandler - failed to create job vacancy: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to create job vacancy",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -112,7 +115,7 @@ func (h *JobVacancyManagementHandler) UpdateJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid job vacancy ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -120,7 +123,7 @@ func (h *JobVacancyManagementHandler) UpdateJobVacancyHandler(c *gin.Context) {
 	if err := c.ShouldBind(&req); err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -133,7 +136,7 @@ func (h *JobVacancyManagementHandler) UpdateJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -142,7 +145,7 @@ func (h *JobVacancyManagementHandler) UpdateJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -151,7 +154,7 @@ func (h *JobVacancyManagementHandler) UpdateJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -163,10 +166,13 @@ func (h *JobVacancyManagementHandler) UpdateJobVacancyHandler(c *gin.Context) {
 
 	resp, err := h.JobVacancyManagementService.UpdateJobVacancy(userID, employeeID, companyID, jobID, &req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] UpdateJobVacancyHandler - failed to update job vacancy: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update job vacancy",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -193,7 +199,7 @@ func (h *JobVacancyManagementHandler) DeleteJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid job vacancy ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -206,7 +212,7 @@ func (h *JobVacancyManagementHandler) DeleteJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -215,7 +221,7 @@ func (h *JobVacancyManagementHandler) DeleteJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -224,7 +230,7 @@ func (h *JobVacancyManagementHandler) DeleteJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -235,10 +241,13 @@ func (h *JobVacancyManagementHandler) DeleteJobVacancyHandler(c *gin.Context) {
 	}
 
 	if err := h.JobVacancyManagementService.DeleteJobVacancy(userID, employeeID, companyID, jobID, ipAddress); err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] DeleteJobVacancyHandler - failed to delete job vacancy: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to delete job vacancy",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -267,7 +276,7 @@ func (h *JobVacancyManagementHandler) DataJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -277,7 +286,7 @@ func (h *JobVacancyManagementHandler) DataJobVacancyHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetJobVacanciesHandler - failed to fetch job vacancies: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch job vacancies",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -305,7 +314,7 @@ func (h *JobVacancyManagementHandler) DetailJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid job vacancy ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -314,7 +323,7 @@ func (h *JobVacancyManagementHandler) DetailJobVacancyHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -324,7 +333,7 @@ func (h *JobVacancyManagementHandler) DetailJobVacancyHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetJobVacancyByIDHandler - failed to fetch job vacancy: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch job vacancy",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

@@ -41,6 +41,7 @@ func (s *ApplicantService) DataJobVacancy(ctx context.Context, limit int) (*dto.
 		Where("closed_date IS NULL OR closed_date > ?", now).
 		Order("published_date DESC").
 		Limit(limit).
+		Scopes(offsetOnly(ctx, limit)).
 		Find(&jobs).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch job vacancies for landing page: %w", err)
 	}
@@ -96,6 +97,7 @@ func (s *ApplicantService) DetailJobVacancy(ctx context.Context, jobVacancyID uu
 	if err := s.DB.
 		Preload("CompanyProfile").
 		Where("id = ?", jobVacancyID).
+		Where("published_date <= ? AND closed_date > ?", time.Now(), time.Now()).
 		First(&job).Error; err != nil {
 
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -138,7 +140,20 @@ func (s *ApplicantService) DetailJobVacancy(ctx context.Context, jobVacancyID uu
 func (s *ApplicantService) CreateApplicant(req *dto.ApplicantRequest, jobVacancyID, companyID uuid.UUID, ipAddress string) (*dto.ApplicantPayload, error) {
 	ctx := context.Background()
 	var resp *dto.ApplicantPayload
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	// The vacancy decides the company; the path value only has to agree with it.
+	var job models.JobVacancy
+	now := time.Now()
+	err := s.DB.Where("id = ? AND company_profile_id = ? AND published_date <= ? AND closed_date > ?", jobVacancyID, companyID, now, now).
+		First(&job).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrVacancyClosed
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find job vacancy: %w", err)
+	}
+
+	var uploaded []string
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		birthDate, err := time.Parse("2006-01-02", req.BirthDate)
 		if err != nil {
 			birthDate, err = time.Parse(time.RFC3339, req.BirthDate)
@@ -150,12 +165,14 @@ func (s *ApplicantService) CreateApplicant(req *dto.ApplicantRequest, jobVacancy
 		cvPath := ""
 		cvURL := ""
 		if req.CVFile != nil {
-			folder := fmt.Sprintf("applicants/%s/cv", companyID.String())
-			uploadResult, err := utils.UploadFileToMinio(ctx, req.CVFile, folder)
+			// Not "applicants/": legacy objects there block nested keys in MinIO.
+			objectName := utils.UniqueObjectName(fmt.Sprintf("applicant-files/%s/cv", companyID), req.CVFile.Filename)
+			uploadResult, err := utils.UploadFileToMinio(ctx, req.CVFile, objectName)
 			if err != nil {
 				return fmt.Errorf("failed to upload CV to MinIO: %w", err)
 			}
 			cvPath = uploadResult.ObjectName
+			uploaded = append(uploaded, cvPath)
 			if presignedURL, err := utils.GeneratePresignedURL(ctx, cvPath, 24*time.Hour); err == nil {
 				cvURL = presignedURL
 			}
@@ -164,12 +181,13 @@ func (s *ApplicantService) CreateApplicant(req *dto.ApplicantRequest, jobVacancy
 		certPath := ""
 		certURL := ""
 		if req.CertificateFile != nil {
-			folder := fmt.Sprintf("applicants/%s/certificate", companyID.String())
-			uploadResult, err := utils.UploadFileToMinio(ctx, req.CertificateFile, folder)
+			objectName := utils.UniqueObjectName(fmt.Sprintf("applicant-files/%s/certificate", companyID), req.CertificateFile.Filename)
+			uploadResult, err := utils.UploadFileToMinio(ctx, req.CertificateFile, objectName)
 			if err != nil {
 				return fmt.Errorf("failed to upload certificate to MinIO: %w", err)
 			}
 			certPath = uploadResult.ObjectName
+			uploaded = append(uploaded, certPath)
 			if presignedURL, err := utils.GeneratePresignedURL(ctx, certPath, 24*time.Hour); err == nil {
 				certURL = presignedURL
 			}
@@ -225,8 +243,14 @@ func (s *ApplicantService) CreateApplicant(req *dto.ApplicantRequest, jobVacancy
 	})
 
 	if err != nil {
+		removeUploads(ctx, uploaded...)
 		return nil, err
 	}
 
 	return resp, nil
+}
+
+// offsetOnly keeps the capped limit while honouring the requested offset.
+func offsetOnly(ctx context.Context, limit int) func(*gorm.DB) *gorm.DB {
+	return func(db *gorm.DB) *gorm.DB { return utils.Paginate(ctx)(db).Limit(limit) }
 }

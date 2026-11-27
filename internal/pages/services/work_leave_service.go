@@ -13,9 +13,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type WorkLeaveServiceInterface interface {
+	CancelWorkLeave(ctx context.Context, userID, employeeID, companyProfileID, workLeaveID uuid.UUID, ipAddress string) error
 	CreateWorkLeave(ctx context.Context, userID, employeeID, companyProfileID uuid.UUID, req dto.CreateWorkLeaveRequest, ipAddress string) (*dto.WorkLeavePayload, error)
 	HistoryWorkLeaveEmployee(ctx context.Context, userID, employeeID, companyProfileID uuid.UUID) (*dto.DataWorkLeave, error)
 	GetLeaveBalanceByEmployeeID(ctx context.Context, companyID, employeeID uuid.UUID, year int) (*dto.LeaveBalanceInfo, error)
@@ -35,14 +37,19 @@ func NewWorkLeaveService(db *gorm.DB, cfg *config.Config) WorkLeaveServiceInterf
 
 func (s *WorkLeaveService) CreateWorkLeave(ctx context.Context, userID, employeeID, companyProfileID uuid.UUID, req dto.CreateWorkLeaveRequest, ipAddress string) (*dto.WorkLeavePayload, error) {
 	loc, _ := time.LoadLocation("Asia/Jakarta")
-	startDate := req.StartDate.In(loc)
-	endDate := req.EndDate.In(loc)
+	// Leave is counted in calendar days, so the clock time is dropped.
+	startDate := dateOnly(req.StartDate.In(loc))
+	endDate := dateOnly(req.EndDate.In(loc))
 
 	if endDate.Before(startDate) {
 		return nil, fmt.Errorf("end date cannot be before start date")
 	}
 
-	totalDays := int(endDate.Sub(startDate).Hours()/24) + 1
+	if startDate.Year() != endDate.Year() {
+		return nil, invalidInput("leave cannot cross years, submit one request per year")
+	}
+
+	totalDays := calendarDays(startDate, endDate)
 	currentYear := startDate.Year()
 
 	var leaveTicket models.LeaveBalance
@@ -53,11 +60,6 @@ func (s *WorkLeaveService) CreateWorkLeave(ctx context.Context, userID, employee
 			return nil, fmt.Errorf("leave ticket not found for this employee")
 		}
 		return nil, fmt.Errorf("failed to fetch leave ticket: %w", err)
-	}
-
-	remaining := leaveTicket.MaxQuantity - leaveTicket.Used
-	if remaining < totalDays {
-		return nil, fmt.Errorf("not enough leave quota (remaining: %d days)", remaining)
 	}
 
 	var objectName, presignedURL string
@@ -95,6 +97,10 @@ func (s *WorkLeaveService) CreateWorkLeave(ctx context.Context, userID, employee
 	var resp dto.WorkLeavePayload
 
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkLeaveRequest(tx, leaveTicket.ID, employeeID, startDate, endDate, totalDays); err != nil {
+			return err
+		}
+
 		workLeave := models.WorkLeave{
 			ID:               uuid.New(),
 			CompanyProfileID: companyProfileID,
@@ -151,6 +157,7 @@ func (s *WorkLeaveService) CreateWorkLeave(ctx context.Context, userID, employee
 	})
 
 	if err != nil {
+		removeUploads(ctx, objectName)
 		return nil, err
 	}
 
@@ -263,4 +270,45 @@ func (s *WorkLeaveService) GetLeaveBalanceByEmployeeID(ctx context.Context, comp
 	}
 
 	return result, nil
+}
+
+// dateOnly keeps the calendar date, at UTC midnight as the date columns return it.
+func dateOnly(value time.Time) time.Time {
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func calendarDays(start, end time.Time) int {
+	return int(dateOnly(end).Sub(dateOnly(start)).Hours()/24) + 1
+}
+
+// checkLeaveRequest rejects overlapping dates and requests that, together with
+// the ones still pending, exceed the quota.
+func checkLeaveRequest(tx *gorm.DB, balanceID, employeeID uuid.UUID, start, end time.Time, days int) error {
+	// The lock serializes requests of the same employee.
+	var balance models.LeaveBalance
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&balance, "id = ?", balanceID).Error; err != nil {
+		return fmt.Errorf("failed to fetch leave ticket: %w", err)
+	}
+
+	var overlapping int64
+	if err := tx.Model(&models.WorkLeave{}).
+		Where("employee_id = ? AND LOWER(status) IN ?", employeeID, []string{"pending", "approved", "completed"}).
+		Where("start_date <= ? AND end_date >= ?", end, start).
+		Count(&overlapping).Error; err != nil {
+		return fmt.Errorf("failed to check overlapping leave: %w", err)
+	}
+	if overlapping > 0 {
+		return ErrLeaveOverlap
+	}
+
+	var pending int
+	if err := tx.Model(&models.WorkLeave{}).
+		Where("leave_balance_id = ? AND LOWER(status) = ?", balanceID, "pending").
+		Select("COALESCE(SUM(total_day), 0)").Scan(&pending).Error; err != nil {
+		return fmt.Errorf("failed to count pending leave: %w", err)
+	}
+	if balance.Used+pending+days > balance.MaxQuantity {
+		return fmt.Errorf("%w: remaining %d days", ErrLeaveQuotaExceeded, balance.MaxQuantity-balance.Used-pending)
+	}
+	return nil
 }

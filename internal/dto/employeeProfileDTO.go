@@ -49,11 +49,9 @@ type UpdateEmployeeProfileRequest struct {
 	LastMedicalCheck *time.Time `form:"lastMedicalCheck" json:"lastMedicalCheck"`
 
 	// === DATA ADMINISTRASI DAN PAYROLL ===
-	BankAccountNumber *string  `form:"bankAccountNumber" json:"bankAccountNumber"`
-	BankName          *string  `form:"bankName" json:"bankName"`
-	BankAccountName   *string  `form:"bankAccountName" json:"bankAccountName"`
-	TaxStatus         *string  `form:"taxStatus" json:"taxStatus"`
-	BasicSalary       *float64 `form:"basicSalary" json:"basicSalary"`
-	Allowances        *float64 `form:"allowances" json:"allowances"`
-	TotalIncome       *float64 `form:"totalIncome" json:"totalIncome"`
+	BankAccountNumber *string `form:"bankAccountNumber" json:"bankAccountNumber"`
+	BankName          *string `form:"bankName" json:"bankName"`
+	BankAccountName   *string `form:"bankAccountName" json:"bankAccountName"`
+	TaxStatus         *string `form:"taxStatus" json:"taxStatus"`
+	// Salary fields are deliberately absent: employees must not set their own pay.
 }

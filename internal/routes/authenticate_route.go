@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"time"
+
 	"humadify/config"
 	"humadify/database"
 	"humadify/internal/middleware"
@@ -12,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func AuthenticationRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func AuthenticationRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 
 	permissionForUser := services.NewRoleAndPermissionService(db, enforcer)
 	companyInfoForUser := services.NewCompanyProfileService(db, &config.Cfg)
@@ -26,36 +28,57 @@ func AuthenticationRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gor
 	completeProfileService := services.NewCompleteProfileService(db, database.RedisClient)
 	completeProfileHandler := handlers.NewCompleteProfileHandler(completeProfileService, enforcer)
 
+	// Each unauthenticated route has its own per-IP counter.
+	limit := middleware.RateLimitByIP(config.Cfg.PublicRateLimit, time.Minute)
+
+	r.POST(
+		"/refresh-token",
+		limit,
+		authHandler.RefreshTokenHandler,
+	)
 	r.POST(
 		"/oauth",
+		limit,
 		authHandler.OAuthLoginHandler,
 	)
 	r.POST(
 		"/login",
+		limit,
 		authHandler.LoginManualHandler,
 	)
 	r.POST(
 		"/verify-otp/:user_id",
+		limit,
 		authHandler.VerifyOTPHandler,
 	)
 	r.POST(
 		"/resend-otp/:user_id",
+		limit,
 		authHandler.ResendOTPHandler,
 	)
 	r.POST(
 		"/forgot-password",
+		limit,
 		passwordHandler.ForgotPasswordHandler,
 	)
 	r.POST(
 		"/verify-otp-forgot-password/:user_id",
+		limit,
 		passwordHandler.VerifyOTPForgotPasswordHandler,
 	)
 	r.POST(
 		"/resend-otp-forgot-password/:user_id",
+		limit,
 		passwordHandler.ResendOTPForgotPasswordHandler,
 	)
 	r.POST(
 		"/reset-password/:token",
+		limit,
+		passwordHandler.ResetPasswordHandler,
+	)
+	r.POST(
+		"/reset-password",
+		limit,
 		passwordHandler.ResetPasswordHandler,
 	)
 
@@ -71,7 +94,6 @@ func AuthenticationRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gor
 	r.POST(
 		"/logout",
 		middleware.JwtAuthMiddleware(),
-		middleware.CheckProfileMiddleware(db),
 		authHandler.LogoutHandler,
 	)
 }

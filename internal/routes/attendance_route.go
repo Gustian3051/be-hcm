@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func AttendanceRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func AttendanceRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 	attendanceManagementService := services.NewAttendanceManagementService(db)
 	attendanceManagementHandler := handlers.NewAttendanceManagementHandler(attendanceManagementService)
 

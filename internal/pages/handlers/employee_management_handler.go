@@ -53,7 +53,7 @@ func (h *EmployeeManagementHandler) CreateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateEmployeeHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -63,7 +63,7 @@ func (h *EmployeeManagementHandler) CreateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateEmployeeHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -72,7 +72,7 @@ func (h *EmployeeManagementHandler) CreateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateEmployeeHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -80,9 +80,12 @@ func (h *EmployeeManagementHandler) CreateEmployeeHandler(c *gin.Context) {
 	resp, err := h.EmployeeManagementService.CreateEmployee(userID, companyProfileID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] CreateEmployeeHandler - failed to create employee: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to create employee",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -122,7 +125,7 @@ func (h *EmployeeManagementHandler) UpdateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateEmployeeHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -132,7 +135,7 @@ func (h *EmployeeManagementHandler) UpdateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateEmployeeHandler - invalid employee ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -142,7 +145,7 @@ func (h *EmployeeManagementHandler) UpdateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateEmployeeHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -151,7 +154,7 @@ func (h *EmployeeManagementHandler) UpdateEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateEmployeeHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -159,9 +162,12 @@ func (h *EmployeeManagementHandler) UpdateEmployeeHandler(c *gin.Context) {
 	resp, err := h.EmployeeManagementService.UpdateEmployee(userID, employeeID, companyProfileID, req, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] UpdateEmployeeHandler - failed to update employee: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to update employee",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -201,7 +207,7 @@ func (h *EmployeeManagementHandler) DeleteEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteEmployeeHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -212,7 +218,7 @@ func (h *EmployeeManagementHandler) DeleteEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteEmployeeHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -223,7 +229,7 @@ func (h *EmployeeManagementHandler) DeleteEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteEmployeeHandler - invalid employeeID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -231,9 +237,12 @@ func (h *EmployeeManagementHandler) DeleteEmployeeHandler(c *gin.Context) {
 	err = h.EmployeeManagementService.DeleteEmployee(userID, employeeID, companyProfileID, ipAddress)
 	if err != nil {
 		log.Printf("[ERROR] DeleteEmployeeHandler - failed to delete employee: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to delete employee",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -260,7 +269,6 @@ func (h *EmployeeManagementHandler) DeleteEmployeeHandler(c *gin.Context) {
 // @Failure 500 {object} dto.Error "Internal server error"
 // @Router /api/employee/data [get]
 func (h *EmployeeManagementHandler) DataEmployeesHandler(c *gin.Context) {
-	ctx := c.Request.Context()
 	userIDStr := middleware.GetUserID(c)
 	companyIDStr := middleware.GetCompanyProfileID(c)
 
@@ -269,7 +277,7 @@ func (h *EmployeeManagementHandler) DataEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAllEmployeesHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -279,17 +287,17 @@ func (h *EmployeeManagementHandler) DataEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAllEmployeesHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	resp, err := h.EmployeeManagementService.DataEmployee(ctx, userID, companyProfileID)
+	resp, err := h.EmployeeManagementService.DataEmployee(c.Request.Context(), userID, companyProfileID)
 	if err != nil {
 		log.Printf("[ERROR] GetAllEmployeesHandler - failed to get employees: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to get employees",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -326,7 +334,7 @@ func (h *EmployeeManagementHandler) DetailEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailEmployeeHandler - invalid company ID format: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company id format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -336,7 +344,7 @@ func (h *EmployeeManagementHandler) DetailEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailEmployeeHandler - invalid parameter employee ID format: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid employee id format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -347,7 +355,7 @@ func (h *EmployeeManagementHandler) DetailEmployeeHandler(c *gin.Context) {
 			log.Printf("[WARN] DetailEmployeeHandler - employee not found: %v", err)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "employee not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 			return
 		}
@@ -355,7 +363,7 @@ func (h *EmployeeManagementHandler) DetailEmployeeHandler(c *gin.Context) {
 		log.Printf("[ERROR] DetailEmployeeHandler - failed to get employee: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to get employee",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -389,7 +397,7 @@ func (h *EmployeeManagementHandler) GenerateEmployeeTemplateHandler(c *gin.Conte
 		log.Printf("[ERROR] GenerateEmployeeTemplateHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -399,7 +407,7 @@ func (h *EmployeeManagementHandler) GenerateEmployeeTemplateHandler(c *gin.Conte
 		log.Printf("[ERROR] GenerateEmployeeTemplateHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -409,7 +417,7 @@ func (h *EmployeeManagementHandler) GenerateEmployeeTemplateHandler(c *gin.Conte
 		log.Printf("[ERROR] GenerateEmployeeTemplateHandler - failed to generate employee template: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to generate employee template",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -441,8 +449,13 @@ func (h *EmployeeManagementHandler) ImportEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] ImportEmployeesHandler - missing file: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "file is required",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
+		return
+	}
+
+	if fileHeader.Size > 5<<20 {
+		c.JSON(http.StatusBadRequest, dto.Error{Message: "file is larger than 5 MB"})
 		return
 	}
 
@@ -451,7 +464,7 @@ func (h *EmployeeManagementHandler) ImportEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] ImportEmployeesHandler - failed to open uploaded file: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to open uploaded file",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -474,7 +487,7 @@ func (h *EmployeeManagementHandler) ImportEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] ImportEmployeesHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -484,7 +497,7 @@ func (h *EmployeeManagementHandler) ImportEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] ImportEmployeesHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -494,9 +507,12 @@ func (h *EmployeeManagementHandler) ImportEmployeesHandler(c *gin.Context) {
 	)
 	if err != nil {
 		log.Printf("[ERROR] ImportEmployeesHandler - failed to import employees: %v", err)
+		if respondKnownError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to import employees",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -534,7 +550,7 @@ func (h *EmployeeManagementHandler) ExportEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] ExportEmployeesHandler - invalid companyProfileID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company profile ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -544,7 +560,7 @@ func (h *EmployeeManagementHandler) ExportEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] ExportEmployeesHandler - failed to export employees: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to export employees",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -602,7 +618,7 @@ func (h *EmployeeManagementHandler) ExportEmployeesHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] SearchEmployeesHandler - invalid user ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid user ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -612,7 +628,7 @@ func (h *EmployeeManagementHandler) ExportEmployeesHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] SearchEmployeesHandler - invalid company profile ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company profile ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -622,7 +638,7 @@ func (h *EmployeeManagementHandler) ExportEmployeesHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] SearchEmployeesHandler - failed to search employees: %v", err)
 // 		c.JSON(http.StatusInternalServerError, dto.Error{
 // 			Message: "failed to search employees",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}

@@ -44,7 +44,7 @@ func (h *ShiftHandler) GetWorkDaysHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetWorkDaysHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -54,7 +54,7 @@ func (h *ShiftHandler) GetWorkDaysHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetWorkDaysHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -64,7 +64,7 @@ func (h *ShiftHandler) GetWorkDaysHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetWorkDaysHandler - failed to fetch work days: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch work days",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -104,7 +104,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateShiftHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -114,7 +114,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateShiftHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -123,17 +123,20 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateShiftHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	resp, err := h.ShiftService.CreateShift(ctx, userID, companyProfileID, req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] CreateShiftHandler - failed to create shift: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to create shift",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -172,7 +175,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] UpdateShiftHandler - invalid user ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid user ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -182,7 +185,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] UpdateShiftHandler - invalid company ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -192,7 +195,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] UpdateShiftHandler - invalid parameter shift ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid shift ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -202,7 +205,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] UpdateShiftHandler - failed to bind JSON: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid request payload",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -212,7 +215,7 @@ func (h *ShiftHandler) CreateShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] UpdateShiftHandler - failed to update shift: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "failed to update shift",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -245,10 +248,13 @@ func (h *ShiftHandler) DeleteShiftHandler(c *gin.Context) {
 
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] DeleteShiftHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -258,7 +264,7 @@ func (h *ShiftHandler) DeleteShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteShiftHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -268,16 +274,19 @@ func (h *ShiftHandler) DeleteShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteShiftHandler - invalid parameter shift ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid shift ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	if err := h.ShiftService.DeleteShift(userID, companyID, shiftID, ipAddress); err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] DeleteShiftHandler - failed to delete shift: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: " failed to delete shift",
-			Detail:  err.Error()})
+			Detail:  publicDetail(err)})
 		return
 	}
 
@@ -305,7 +314,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataShiftHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -315,7 +324,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataShiftHandler - failed to fetch shifts: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch shifts",
-			Detail:  err.Error()})
+			Detail:  publicDetail(err)})
 		return
 	}
 
@@ -348,7 +357,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] DetailShiftHandler - invalid company ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -358,7 +367,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] DetailShiftHandler - invalid parameter shift ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid shift ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -368,7 +377,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] DetailShiftHandler - failed to get shift: %v", err)
 // 		c.JSON(http.StatusNotFound, dto.Error{
 // 			Message: "shift not found",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -399,7 +408,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] GetAssignedShiftDataHandler - invalid user ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid user ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -410,7 +419,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] GetAssignedShiftDataHandler - invalid company ID: %v", err)
 // 		c.JSON(http.StatusBadRequest, dto.Error{
 // 			Message: "invalid company ID",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -420,7 +429,7 @@ func (h *ShiftHandler) DataShiftHandler(c *gin.Context) {
 // 		log.Printf("[ERROR] GetAssignedShiftDataHandler - failed to get assigned shift data: %v", err)
 // 		c.JSON(http.StatusInternalServerError, dto.Error{
 // 			Message: "failed to get assigned shift data",
-// 			Detail:  err.Error(),
+// 			Detail:  publicDetail(err),
 // 		})
 // 		return
 // 	}
@@ -446,7 +455,7 @@ func (h *ShiftHandler) GetRollingShiftRulesHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -455,7 +464,7 @@ func (h *ShiftHandler) GetRollingShiftRulesHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch rolling shift rules",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -483,7 +492,7 @@ func (h *ShiftHandler) CreateRollingShiftRuleHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateRollingShiftRuleHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -494,7 +503,7 @@ func (h *ShiftHandler) CreateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] CreateRollingShiftRuleHandler - invalid user ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -505,7 +514,7 @@ func (h *ShiftHandler) CreateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] CreateRollingShiftRuleHandler - invalid company ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -516,6 +525,9 @@ func (h *ShiftHandler) CreateRollingShiftRuleHandler(c *gin.Context) {
 
 	resp, err := h.ShiftService.CreateRollingShiftRule(userID, companyProfileID, req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		if strings.Contains(err.Error(), "already exists") {
 			log.Println("[ERROR] CreateRollingShiftRuleHandler - rolling shift rule already exists:", err)
 			c.JSON(http.StatusConflict, dto.Error{
@@ -526,7 +538,7 @@ func (h *ShiftHandler) CreateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] CreateRollingShiftRuleHandler - failed to create rolling shift rule:", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to create rolling shift rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -556,7 +568,7 @@ func (h *ShiftHandler) UpdateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] UpdateRollingShiftRuleHandler - invalid request payload:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -566,7 +578,7 @@ func (h *ShiftHandler) UpdateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] UpdateRollingShiftRuleHandler - invalid rolling shift rule ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid rolling shift rule ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -577,7 +589,7 @@ func (h *ShiftHandler) UpdateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] UpdateRollingShiftRuleHandler - invalid user ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -588,7 +600,7 @@ func (h *ShiftHandler) UpdateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] UpdateRollingShiftRuleHandler - invalid company ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -599,6 +611,9 @@ func (h *ShiftHandler) UpdateRollingShiftRuleHandler(c *gin.Context) {
 
 	resp, err := h.ShiftService.UpdateRollingShiftRule(userID, ruleID, companyProfileID, req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		if strings.Contains(err.Error(), "not found") {
 			log.Println("[ERROR] UpdateRollingShiftRuleHandler - rolling shift rule not found:", err)
 			c.JSON(http.StatusNotFound, dto.Error{
@@ -609,7 +624,7 @@ func (h *ShiftHandler) UpdateRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] UpdateRollingShiftRuleHandler - failed to update rolling shift rule:", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update rolling shift rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -637,7 +652,7 @@ func (h *ShiftHandler) DeleteRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] DeleteRollingShiftRuleHandler - invalid rolling shift rule ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid rolling shift rule ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -648,7 +663,7 @@ func (h *ShiftHandler) DeleteRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] DeleteRollingShiftRuleHandler - invalid user ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -659,7 +674,7 @@ func (h *ShiftHandler) DeleteRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] DeleteRollingShiftRuleHandler - invalid company ID:", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -669,6 +684,9 @@ func (h *ShiftHandler) DeleteRollingShiftRuleHandler(c *gin.Context) {
 	}
 
 	if err := h.ShiftService.DeleteRollingShiftRule(userID, ruleID, companyProfileID, ipAddress); err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		if strings.Contains(err.Error(), "not found") {
 			log.Println("[ERROR] DeleteRollingShiftRuleHandler - rolling shift rule not found:", err)
 			c.JSON(http.StatusNotFound, dto.Error{
@@ -679,7 +697,7 @@ func (h *ShiftHandler) DeleteRollingShiftRuleHandler(c *gin.Context) {
 		log.Println("[ERROR] DeleteRollingShiftRuleHandler - failed to delete rolling shift rule:", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to delete rolling shift rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

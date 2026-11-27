@@ -22,7 +22,7 @@ type Shift struct {
 	ShiftEndTime   time.Time `gorm:"not null" json:"shiftEndTime"`
 
 	IsNightShift bool `gorm:"default:false" json:"isNightShift"`
-	IsActive     bool `gorm:"default:true" json:"isActive"`
+	IsActive     bool `json:"isActive"`
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`

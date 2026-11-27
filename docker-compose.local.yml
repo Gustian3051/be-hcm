@@ -1,0 +1,99 @@
+# Local development stack: the application with PostgreSQL, Redis and RustFS
+# (S3 compatible object storage). Not used by staging or production.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up --build -d
+#
+# Credentials come from .env; the host names below replace the localhost values.
+services:
+  hcmosi-backend:
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_SSLMODE: disable
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # Presigned file URLs contain this address, so it must work from the container
+      # and the browser. Browsers send *.localhost to 127.0.0.1; inside the network
+      # it is an alias of the RustFS container. Both sides use the same port.
+      RUSTFS_ENDPOINT: rustfs.localhost:${RUSTFS_HOST_PORT:-9000}
+      RUSTFS_USE_SSL: "false"
+      RUSTFS_PUBLIC_URL: http://rustfs.localhost:${RUSTFS_HOST_PORT:-9000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:?set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:?set DB_NAME in .env}
+      TZ: ${TIMEZONE:-Asia/Jakarta}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - hcmosi-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - hcmosi-net
+
+  rustfs:
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.0.7}
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      RUSTFS_ADDRESS: ":${RUSTFS_HOST_PORT:-9000}"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+    ports:
+      - "127.0.0.1:${RUSTFS_HOST_PORT:-9000}:${RUSTFS_HOST_PORT:-9000}"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:${RUSTFS_HOST_PORT:-9000}/health/ready"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 20
+    networks:
+      hcmosi-net:
+        aliases:
+          - rustfs.localhost
+
+volumes:
+  postgres-data:
+  redis-data:
+  rustfs-data:
+
+networks:
+  # Created by Compose here; the base file expects an existing network.
+  hcmosi-net:
+    external: false

@@ -10,8 +10,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func ApplicantRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
-	applicantManagementService := services.NewApplicantManagementService(db)
+func ApplicantRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
+	applicantManagementService := services.NewApplicantManagementService(db, enforcer)
 	applicantManagementHandler := handlers.NewApplicantManagementHandler(applicantManagementService)
 
 	applicantManagement := r.Group("/applicant-management")

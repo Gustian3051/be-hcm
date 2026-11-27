@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func RoleAndPermissionRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func RoleAndPermissionRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 
 	roleAndPermissionService := services.NewRoleAndPermissionService(db, enforcer)
 	roleAndPermissionHandler := handlers.NewRoleAndPermissionHandler(roleAndPermissionService)

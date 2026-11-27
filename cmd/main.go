@@ -27,11 +27,14 @@ import (
 	"humadify/config"
 	"humadify/database"
 	"humadify/internal/models"
+	"humadify/internal/pages/services"
 	"humadify/internal/routes"
 	"humadify/internal/utils"
 
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -104,11 +107,35 @@ func run() error {
 		return err
 	}
 
+	// Backfills missing rules and drops stale ones.
+	if err := utils.SyncAllPolicies(db, enforcer); err != nil {
+		return fmt.Errorf("sync authorization policies: %w", err)
+	}
+
 	scheduler, err := startLeaveBalanceScheduler(db, location)
 	if err != nil {
 		return err
 	}
 	defer scheduler.Stop()
+	leaves := services.NewWorkLeaveManagementService(db, &config.Cfg)
+	completeLeaves := func() {
+		if err := leaves.AutoCompleteFinishedLeaves(); err != nil {
+			log.Printf("[ERROR] complete finished leave: %v", err)
+		}
+	}
+	if _, err := scheduler.AddFunc("5 0 * * *", completeLeaves); err != nil {
+		return fmt.Errorf("register leave completion: %w", err)
+	}
+	completeLeaves()
+
+	// Repairs rules if applying a change to Casbin failed.
+	if _, err := scheduler.AddFunc("*/5 * * * *", func() {
+		if err := utils.SyncAllPolicies(db, enforcer); err != nil {
+			log.Printf("[ERROR] sync authorization policies: %v", err)
+		}
+	}); err != nil {
+		return fmt.Errorf("register policy sync: %w", err)
+	}
 
 	router := routes.SetupRouter(db, enforcer)
 	server := &http.Server{
@@ -149,30 +176,67 @@ func run() error {
 }
 
 func startLeaveBalanceScheduler(db *gorm.DB, location *time.Location) (*cron.Cron, error) {
-	scheduler := cron.New(cron.WithLocation(location))
-	if _, err := scheduler.AddFunc("0 0 1 * *", func() {
-		if err := refreshLeaveBalances(db, time.Now().In(location)); err != nil {
-			log.Printf("[ERROR] refresh leave balances: %v", err)
+	rollover := func() {
+		if err := backfillLeaveBalances(db, time.Now().In(location)); err != nil {
+			log.Printf("[ERROR] backfill leave balances: %v", err)
 		}
-	}); err != nil {
+		if err := rolloverLeaveBalances(db, time.Now().In(location)); err != nil {
+			log.Printf("[ERROR] rollover leave balances: %v", err)
+		}
+	}
+
+	scheduler := cron.New(cron.WithLocation(location))
+	// Daily rather than once a year: the rollover is idempotent, so a missed or
+	// failed run is repaired the next day.
+	if _, err := scheduler.AddFunc("0 0 * * *", rollover); err != nil {
 		return nil, fmt.Errorf("register leave balance scheduler: %w", err)
 	}
+	rollover()
 	scheduler.Start()
 	return scheduler, nil
 }
 
-func refreshLeaveBalances(db *gorm.DB, now time.Time) error {
-	result := db.Model(&models.LeaveBalance{}).
-		Where("used <> 0 OR year <> ?", now.Year()).
-		Updates(map[string]any{
-			"used":       0,
-			"year":       now.Year(),
-			"updated_at": now,
-		})
-	if result.Error != nil {
-		return result.Error
+// rolloverLeaveBalances creates this year's balance for every employee who only
+// has older ones. Existing rows are never modified, so usage and history stay.
+func rolloverLeaveBalances(db *gorm.DB, now time.Time) error {
+	year := now.Year()
+
+	var previous []models.LeaveBalance
+	if err := db.
+		Where("year < ?", year).
+		Where("employee_id NOT IN (?)",
+			db.Model(&models.LeaveBalance{}).Select("employee_id").Where("year = ?", year)).
+		Order("year DESC").
+		Find(&previous).Error; err != nil {
+		return fmt.Errorf("find leave balances to roll over: %w", err)
 	}
-	log.Printf("leave balances refreshed: %d rows", result.RowsAffected)
+
+	seen := make(map[uuid.UUID]bool, len(previous))
+	var created []models.LeaveBalance
+	for _, balance := range previous {
+		if seen[balance.EmployeeID] {
+			continue
+		}
+		seen[balance.EmployeeID] = true // newest year comes first
+		created = append(created, models.LeaveBalance{
+			ID:               uuid.New(),
+			CompanyProfileID: balance.CompanyProfileID,
+			EmployeeID:       balance.EmployeeID,
+			Year:             year,
+			MaxQuantity:      balance.MaxQuantity,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		})
+	}
+	if len(created) == 0 {
+		return nil
+	}
+
+	// Another instance may have inserted the same rows in the meantime.
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&created, 500).Error; err != nil {
+		return fmt.Errorf("create leave balances: %w", err)
+	}
+	log.Printf("leave balances created for %d: %d rows", year, len(created))
 	return nil
 }
 
@@ -192,5 +256,36 @@ func runHealthcheck() error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("healthcheck returned status %d", response.StatusCode)
 	}
+	return nil
+}
+
+// backfillLeaveBalances gives employees that never had a balance the default one.
+func backfillLeaveBalances(db *gorm.DB, now time.Time) error {
+	var employees []models.Employee
+	if err := db.Select("id", "company_profile_id").
+		Where("id NOT IN (?)", db.Model(&models.LeaveBalance{}).Select("employee_id")).
+		Find(&employees).Error; err != nil {
+		return fmt.Errorf("find employees without leave balance: %w", err)
+	}
+	if len(employees) == 0 {
+		return nil
+	}
+
+	balances := make([]models.LeaveBalance, 0, len(employees))
+	for _, employee := range employees {
+		balances = append(balances, models.LeaveBalance{
+			ID:               uuid.New(),
+			CompanyProfileID: employee.CompanyProfileID,
+			EmployeeID:       employee.ID,
+			Year:             now.Year(),
+			MaxQuantity:      utils.DefaultLeaveQuota,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		})
+	}
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&balances, 500).Error; err != nil {
+		return fmt.Errorf("create leave balances: %w", err)
+	}
+	log.Printf("leave balances backfilled: %d rows", len(balances))
 	return nil
 }

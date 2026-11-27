@@ -42,7 +42,7 @@ func (h *AttendanceRuleHandler) GetAttendanceRuleHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAttendanceRuleHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -52,7 +52,7 @@ func (h *AttendanceRuleHandler) GetAttendanceRuleHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAttendanceRuleHandler - failed fetch: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch attendance rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -93,7 +93,7 @@ func (h *AttendanceRuleHandler) CreateAttendanceRuleHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateAttendanceRuleHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -103,7 +103,7 @@ func (h *AttendanceRuleHandler) CreateAttendanceRuleHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateAttendanceRuleHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -112,17 +112,20 @@ func (h *AttendanceRuleHandler) CreateAttendanceRuleHandler(c *gin.Context) {
 		log.Printf("[ERROR] CreateAttendanceRuleHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	resp, err := h.AttendanceRuleService.CreateAttendanceRule(userID, companyProfileID, ipAddress, req)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		log.Printf("[ERROR] CreateAttendanceRuleHandler - failed to create attendance rule: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to create attendance rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -158,7 +161,7 @@ func (h *AttendanceRuleHandler) UpdateAttendanceRuleHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -167,7 +170,7 @@ func (h *AttendanceRuleHandler) UpdateAttendanceRuleHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -176,7 +179,7 @@ func (h *AttendanceRuleHandler) UpdateAttendanceRuleHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid attendance rule ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -184,24 +187,27 @@ func (h *AttendanceRuleHandler) UpdateAttendanceRuleHandler(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	resp, err := h.AttendanceRuleService.UpdateAttendanceRule(userID, attendanceRuleID, companyProfileID, ipAddress, req)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		if strings.Contains(err.Error(), "does not exist") {
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "attendance rule not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 			return
 		}
 
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to update attendance rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -232,7 +238,7 @@ func (h *AttendanceRuleHandler) DeleteAttendanceRuleHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -241,7 +247,7 @@ func (h *AttendanceRuleHandler) DeleteAttendanceRuleHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -250,24 +256,27 @@ func (h *AttendanceRuleHandler) DeleteAttendanceRuleHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid attendance rule ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
 	err = h.AttendanceRuleService.DeleteAttendanceRule(userID, attendanceRuleID, companyProfileID, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		if strings.Contains(err.Error(), "does not exist") {
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "attendance rule not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 			return
 		}
 
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to delete attendance rule",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

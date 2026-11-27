@@ -46,7 +46,7 @@ func (h *AssignShiftHandler) AssignShiftToEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] AssignShiftToEmployeesHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -56,7 +56,7 @@ func (h *AssignShiftHandler) AssignShiftToEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] AssignShiftToEmployeesHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -66,7 +66,7 @@ func (h *AssignShiftHandler) AssignShiftToEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] AssignShiftToEmployeesHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -83,7 +83,7 @@ func (h *AssignShiftHandler) AssignShiftToEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] AssignShiftToEmployeesHandler - failed to assign shift: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to assign shift to employees",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -124,7 +124,7 @@ func (h *AssignShiftHandler) SwitchShiftForEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] SwitchShiftHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -135,7 +135,7 @@ func (h *AssignShiftHandler) SwitchShiftForEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] SwitchShiftHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -145,7 +145,7 @@ func (h *AssignShiftHandler) SwitchShiftForEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] SwitchShiftHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -183,7 +183,7 @@ func (h *AssignShiftHandler) SwitchShiftForEmployeesHandler(c *gin.Context) {
 		log.Printf("[ERROR] SwitchShiftHandler - failed to switch shift: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to switch shift for employees",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -226,7 +226,7 @@ func (h *AssignShiftHandler) RemoveEmployeeFromShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] RemoveEmployeeFromShiftHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -237,7 +237,7 @@ func (h *AssignShiftHandler) RemoveEmployeeFromShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] RemoveEmployeeFromShiftHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -247,7 +247,7 @@ func (h *AssignShiftHandler) RemoveEmployeeFromShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] RemoveEmployeeFromShiftHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -274,7 +274,7 @@ func (h *AssignShiftHandler) RemoveEmployeeFromShiftHandler(c *gin.Context) {
 		log.Printf("[ERROR] RemoveEmployeeFromShiftHandler - failed to remove employee shift: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "failed to remove employee shift",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -295,7 +295,6 @@ func (h *AssignShiftHandler) RemoveEmployeeFromShiftHandler(c *gin.Context) {
 // @Failure 500 {object} dto.Error "Internal server error"
 // @Router /api/shift/assignments [get]
 func (h *AssignShiftHandler) GetAllShiftAssignmentsHandler(c *gin.Context) {
-	ctx := c.Request.Context()
 
 	companyIDStr := middleware.GetCompanyProfileID(c)
 	companyProfileID, err := uuid.Parse(companyIDStr)
@@ -303,17 +302,17 @@ func (h *AssignShiftHandler) GetAllShiftAssignmentsHandler(c *gin.Context) {
 		log.Printf("[ERROR] GetAllShiftAssignmentsHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	resp, err := h.AssignShiftService.GetAllShiftAssignments(ctx, companyProfileID)
+	resp, err := h.AssignShiftService.GetAllShiftAssignments(c.Request.Context(), companyProfileID)
 	if err != nil {
 		log.Printf("[ERROR] GetAllShiftAssignmentsHandler - failed to fetch shift assignments: %v", err)
 		c.JSON(http.StatusInternalServerError, dto.Error{
 			Message: "failed to fetch shift assignments",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}

@@ -18,12 +18,12 @@ import (
 
 type CompleteProfileHandler struct {
 	CompleteProfileService services.CompleteProfileServiceInterface
-	Enforcer               *casbin.Enforcer
+	Enforcer               *casbin.SyncedEnforcer
 }
 
 func NewCompleteProfileHandler(
 	completeProfileService services.CompleteProfileServiceInterface,
-	enforcer *casbin.Enforcer,
+	enforcer *casbin.SyncedEnforcer,
 ) *CompleteProfileHandler {
 	return &CompleteProfileHandler{
 		CompleteProfileService: completeProfileService,
@@ -53,7 +53,7 @@ func (h *CompleteProfileHandler) CompleteProfileHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user id",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -74,12 +74,12 @@ func (h *CompleteProfileHandler) CompleteProfileHandler(c *gin.Context) {
 	if err := c.ShouldBindJSON(&request); err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
 
-	ipAddress := utils.GetIPAddress(c.Request)
+	ipAddress := c.ClientIP()
 	if ipAddress == "" {
 		ipAddress = "unknown"
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func CasbinMiddleware(enforcer *casbin.Enforcer) gin.HandlerFunc {
+func CasbinMiddleware(enforcer *casbin.SyncedEnforcer) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if enforcer == nil {
 			log.Printf("[ERROR] casbin enforcer is not initialized")

@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func AssignShiftRoutes(r *gin.RouterGroup, enforcer *casbin.Enforcer, db *gorm.DB) {
+func AssignShiftRoutes(r *gin.RouterGroup, enforcer *casbin.SyncedEnforcer, db *gorm.DB) {
 	assignShiftService := services.NewAssignShiftService(db)
 	assignShiftHandler := handlers.NewAssignShiftHandler(assignShiftService)
 

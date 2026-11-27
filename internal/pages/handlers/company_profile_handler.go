@@ -52,7 +52,7 @@ func (h *CompanyProfileHandler) GeneralInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] GeneralInformationHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -63,7 +63,7 @@ func (h *CompanyProfileHandler) GeneralInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] GeneralInformationHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -102,17 +102,20 @@ func (h *CompanyProfileHandler) GeneralInformationHandler(c *gin.Context) {
 		ipAddress,
 	)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		switch {
 		case strings.Contains(strings.ToLower(err.Error()), "not found"):
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "company not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		default:
 			log.Printf("[ERROR] GeneralInformationHandler - failed: %v", err)
 			c.JSON(http.StatusInternalServerError, dto.Error{
 				Message: "failed to update company information",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		}
 		return
@@ -151,7 +154,7 @@ func (h *CompanyProfileHandler) CompanyInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateCompanyInformationHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -162,7 +165,7 @@ func (h *CompanyProfileHandler) CompanyInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateCompanyInformationHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -172,7 +175,7 @@ func (h *CompanyProfileHandler) CompanyInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateCompanyInformationHandler - invalid request payload: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -184,13 +187,13 @@ func (h *CompanyProfileHandler) CompanyInformationHandler(c *gin.Context) {
 			log.Printf("[WARN] UpdateCompanyInformationHandler - company not found: %v", err)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "company not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		default:
 			log.Printf("[ERROR] UpdateCompanyInformationHandler - failed to update company information: %v", err)
 			c.JSON(http.StatusInternalServerError, dto.Error{
 				Message: "failed to update company information",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		}
 		return
@@ -229,7 +232,7 @@ func (h *CompanyProfileHandler) OwnerInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateOwnerInformationHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -240,7 +243,7 @@ func (h *CompanyProfileHandler) OwnerInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateOwnerInformationHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -250,7 +253,7 @@ func (h *CompanyProfileHandler) OwnerInformationHandler(c *gin.Context) {
 		log.Printf("[ERROR] UpdateOwnerInformationHandler - invalid JSON body: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid request payload",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -262,13 +265,13 @@ func (h *CompanyProfileHandler) OwnerInformationHandler(c *gin.Context) {
 			log.Printf("[WARN] UpdateOwnerInformationHandler - company or owner not found: %v", err)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "company or owner not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		default:
 			log.Printf("[ERROR] UpdateOwnerInformationHandler - failed to update owner information: %v", err)
 			c.JSON(http.StatusInternalServerError, dto.Error{
 				Message: "failed to update owner information",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		}
 		return
@@ -301,7 +304,7 @@ func (h *CompanyProfileHandler) DataFilesCompanyHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataFilesCompanyHandler - invalid user ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -312,7 +315,7 @@ func (h *CompanyProfileHandler) DataFilesCompanyHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataFilesCompanyHandler - invalid company ID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -324,13 +327,13 @@ func (h *CompanyProfileHandler) DataFilesCompanyHandler(c *gin.Context) {
 			log.Printf("[WARN] DataFilesCompanyHandler - no documents found for companyID: %s", companyID)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "no documents found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		default:
 			log.Printf("[ERROR] DataFilesCompanyHandler - failed to fetch company documents: %v", err)
 			c.JSON(http.StatusInternalServerError, dto.Error{
 				Message: "failed to fetch company documents",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		}
 		return
@@ -371,7 +374,7 @@ func (h *CompanyProfileHandler) UploadCompanyDocumentHandler(c *gin.Context) {
 		log.Printf("[ERROR] UploadCompanyDocumentHandler - invalid userID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -382,7 +385,7 @@ func (h *CompanyProfileHandler) UploadCompanyDocumentHandler(c *gin.Context) {
 		log.Printf("[ERROR] UploadCompanyDocumentHandler - invalid companyID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -392,7 +395,7 @@ func (h *CompanyProfileHandler) UploadCompanyDocumentHandler(c *gin.Context) {
 		log.Printf("[ERROR] UploadCompanyDocumentHandler - missing or invalid file: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "file is required",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -409,12 +412,15 @@ func (h *CompanyProfileHandler) UploadCompanyDocumentHandler(c *gin.Context) {
 
 	resp, err := h.CompanyProfileService.UploadCompanyDocument(ctx, userID, companyID, req, ipAddress)
 	if err != nil {
+		if respondKnownError(c, err) {
+			return
+		}
 		switch {
 		case strings.Contains(strings.ToLower(err.Error()), "not found"):
 			log.Printf("[WARN] UploadCompanyDocumentHandler - company not found | companyID: %s", companyID)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "company not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		default:
 			log.Printf("[ERROR] UploadCompanyDocumentHandler - internal error | companyID: %s | Reason: %v", companyID, err)
@@ -457,7 +463,7 @@ func (h *CompanyProfileHandler) DeleteCompanyDocumentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteCompanyDocumentHandler - invalid userID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid user ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -468,7 +474,7 @@ func (h *CompanyProfileHandler) DeleteCompanyDocumentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteCompanyDocumentHandler - invalid companyID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -478,7 +484,7 @@ func (h *CompanyProfileHandler) DeleteCompanyDocumentHandler(c *gin.Context) {
 		log.Printf("[ERROR] DeleteCompanyDocumentHandler - invalid fileID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid file ID",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -495,7 +501,7 @@ func (h *CompanyProfileHandler) DeleteCompanyDocumentHandler(c *gin.Context) {
 			log.Printf("[WARN] DeleteCompanyDocumentHandler - document not found | fileID: %s", fileID)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "document not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 		default:
 			log.Printf("[ERROR] DeleteCompanyDocumentHandler - failed to delete document | fileID: %s | Reason: %v", fileID, err)
@@ -547,7 +553,7 @@ func (h *CompanyProfileHandler) DataCompanyProfileHandler(c *gin.Context) {
 		log.Printf("[ERROR] DataCompanyProfileHandler - invalid companyProfileID: %v", err)
 		c.JSON(http.StatusBadRequest, dto.Error{
 			Message: "invalid company ID format",
-			Detail:  err.Error(),
+			Detail:  publicDetail(err),
 		})
 		return
 	}
@@ -558,7 +564,7 @@ func (h *CompanyProfileHandler) DataCompanyProfileHandler(c *gin.Context) {
 			log.Printf("[WARN] DataCompanyProfileHandler - company profile not found | ID: %s", companyID)
 			c.JSON(http.StatusNotFound, dto.Error{
 				Message: "company profile not found",
-				Detail:  err.Error(),
+				Detail:  publicDetail(err),
 			})
 			return
 		}

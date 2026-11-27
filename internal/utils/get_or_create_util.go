@@ -10,12 +10,14 @@ import (
 
 	"time"
 
-	"github.com/casbin/casbin/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 var ErrCompanyNameTaken = errors.New("company name already registered")
+
+// DefaultLeaveQuota is the yearly leave of a new employee, in days.
+const DefaultLeaveQuota = 12
 
 func CreateCompany(db *gorm.DB, name string) (*models.CompanyProfile, error) {
 	if db == nil {
@@ -246,23 +248,4 @@ func CreateAdminRole(db *gorm.DB, user models.User, company models.CompanyProfil
 	}
 
 	return &role, nil
-}
-
-func GetUserPermissions(enforcer *casbin.Enforcer, role string) ([]dto.PermissionInfo, error) {
-	policies, err := enforcer.GetFilteredPolicy(0, role)
-	if err != nil {
-		return nil, err
-	}
-	var perms []dto.PermissionInfo
-
-	for _, p := range policies {
-		perms = append(perms, dto.PermissionInfo{
-			ID:       uuid.New().String(),
-			Name:     p[1],
-			Action:   p[2],
-			Resource: p[1],
-		})
-	}
-
-	return perms, nil
 }
